@@ -1,0 +1,350 @@
+#!/bin/sh
+# newdroid — control the Android 6 (API 23) runtime extension on BlackBerry 10.
+#
+#   newdroid status     is the runtime image built, armed, enabled at boot
+#   newdroid check      the read-only compatibility preflight (no root needed)
+#   newdroid install    build the runtime image and arm it (enables arming at boot)
+#   newdroid on / off   enable+arm / disable+disarm
+#   newdroid revert     full uninstall: disarm and delete everything this package made
+#   newdroid log        the last boot's arming log
+#   newdroid queue      install the Android apps waiting for the runtime now (one prompt at a time)
+#   newdroid pmapp install <file.apk>    install or update an Android app slot-free: through Android's own
+#                                         package manager, no BlackBerry developer slot, no permissions screen
+#                                         (also a split set: a dir of APKs, .apks, .xapk, .apkm -- bar-install 4.19+)
+#   newdroid pmapp uninstall <package>   remove an app installed that way (BlackBerry developer installs are
+#                                         refused both ways: they are updated and removed with bar-install)
+#   newdroid pmapp tidy                  keep one stored copy of each slot-free app's APK instead of two
+#   newdroid syscards [off]  /  newdroid pmcards [off|discover]: re-add (or remove) the home-screen cards of the
+#                       bundled apps / of slot-free apps (normally done at every start of Android 6)
+#   newdroid webview    the Chromium WebView (part of this package; every app uses it):
+#                         status | off | on | exclude <pkg>... | include <pkg>...
+#                         hw off | hw on | hw status   (GPU drawing, the default)
+#                       (list | enable | disable: the same for Rubus 1.0.92/1.0.93; enable = include)
+#                       A change applies when the app's process next starts.
+#
+# ROOT, WITHOUT sudo
+# Setuid-to-root is blocked on this image, so no process can escalate on demand.
+# bb10-rootd solves that with a daemon started once per boot inside the only
+# every-boot root context there is, servicing requests through a spool directory.
+# `sudo` is just one client of that protocol -- so this script speaks it directly
+# and does not need the sudo binary to exist. If it is already running as root it
+# skips the whole dance.
+#
+# THE MENTAL MODEL for everything below. The extension has two halves that fail
+# in different ways:
+#
+#   Tier 1  DATA -- the patched boot image and the injected class jar. Read by
+#           binaries that are already trusted, so it survives a boot untouched.
+#   Tier 2  A BINARY -- app_process with one DT_NEEDED entry swapped so the class
+#           injector loads. PathTrust relocks on every boot, so a freshly written
+#           binary is untrusted at boot by construction. It is therefore armed
+#           AFTER boot, never across one.
+#
+# "Armed" means Tier 2 is in place, "installed" means Tier 1 is. `off` leaves the
+# device installed but inert; `revert` removes both and gives back the vanilla
+# runtime byte for byte.
+set -u
+
+AR=/apps/sys.android.gYABgKAOw1czN6neiAT72SGO.ns/native
+S=$AR/scripts
+B=$AR/system/bin
+FW=$AR/system/framework
+APK_HOME=/accounts/1000/shared/misc/apk
+SPOOL=$APK_HOME/rootd/spool
+PKG=${NEWDROID_PKG:-$APK_HOME/var/lib/newdroid}
+
+# Byte size of a file, as a bare number. QNX `wc -c` pads it ("     7482"), and dd
+# rejects a padded skip= ("invalid number") -- with 2>/dev/null that silently dropped
+# every chunk of rootd output after the first.
+_fsize() { wc -c < "$1" 2>/dev/null | { read n; echo ${n:-0}; }; }
+
+# ---------------------------------------------------------------------------
+# as_root <shell command> — run it with privilege, by whatever route exists.
+# Returns the command's exit code, or 111 if there is no route to root at all.
+# ---------------------------------------------------------------------------
+as_root() {
+    _cmd=$1
+    # Already root? Ask whether we can do what the installer actually needs: READ the
+    # framework dir (drwxr-x--- apps:10011) and write system/bin. Writability of $B alone
+    # is NOT a root test -- system/bin is drwxrwxrwx on the stock image (measured on a
+    # fresh flash, 2026-10-04), so every app passed it, the installer ran unprivileged,
+    # and the preflight refused "cannot read .../framework". From Rubus the install could
+    # never apply, and rootd was never asked.
+    # AND own /proc/boot/pathtrust (root:nto 0750, only root owns it; there is no `id`): autoroot v3
+    # makes the whole Player tree 777, so the test above passed for the APP user too, the install ran
+    # unprivileged and failed "image device /dev/ndovp0 did not appear" (Q5 v3, 2026-11-24).
+    if [ -O /proc/boot/pathtrust ] && [ -w "$B" ] && [ -r "$FW" ] && [ -x "$FW" ]; then
+        /bin/sh -c "$_cmd"
+        return $?
+    fi
+    if [ ! -d "$SPOOL" ]; then
+        return 111
+    fi
+    # No `date +%s` on QNX (it prints a literal "%s"), so the pid alone was the id and a
+    # reused pid could pick up a stale .rc. $RANDOM plus a free-name check instead.
+    _id="$$-$RANDOM"
+    while [ -e "$SPOOL/$_id.req" ] || [ -e "$SPOOL/$_id.run" ] || [ -e "$SPOOL/$_id.out" ] || [ -e "$SPOOL/$_id.rc" ]; do
+        _id="$$-$RANDOM"
+    done
+    echo "$_cmd" > "$SPOOL/$_id.tmp" 2>/dev/null || return 111
+    # Atomic publish: rootd only ever sees a complete request.
+    mv "$SPOOL/$_id.tmp" "$SPOOL/$_id.req" 2>/dev/null || { rm -f "$SPOOL/$_id.tmp"; return 111; }
+
+    _off=0; _i=0; _claimed=0
+    # Generous: applying the image and dexopting the injected jar takes minutes.
+    _q=0
+    while [ "$_i" -lt 900 ]; do
+        # Stream whatever new output has appeared, so a long install is not silent.
+        if [ -f "$SPOOL/$_id.out" ]; then
+            _sz=$(_fsize "$SPOOL/$_id.out")
+            if [ "${_sz:-0}" -gt "$_off" ]; then
+                dd if="$SPOOL/$_id.out" bs=1 skip="$_off" count=$((_sz - _off)) 2>/dev/null
+                _off=$_sz; _q=0
+            fi
+        fi
+        # Heartbeat (install/on only, ND_HEARTBEAT): a line every 5 s of silence, so a long
+        # wait (image build, dexopt, core start) does not look stuck. Machine-read commands
+        # (pmapp, queue, ...) never set it, so their output is unchanged.
+        _q=$((_q + 1))
+        [ -n "${ND_HEARTBEAT:-}" ] && [ $((_q % 5)) = 0 ] && [ ! -f "$SPOOL/$_id.rc" ] && [ ! -f "$SPOOL/$_id.req" ] && echo "  ... still working (${_i} s)"
+        [ -f "$SPOOL/$_id.rc" ] && break
+        # If the request is still sitting unclaimed after 20s, nothing is reading
+        # the spool -- which is a different problem from a slow command, and says
+        # so rather than hanging for fifteen minutes.
+        if [ "$_i" = 20 ] && [ -f "$SPOOL/$_id.req" ]; then
+            if [ -z "${ND_QUIET_NOROOT:-}" ]; then
+                echo "newdroid: the root daemon is not running (request unclaimed after 20s)."
+                echo "  bb10-rootd starts once per boot. Restart the device, then try again: hold the Power"
+                echo "  key and tap Restart (if it has not restarted after a minute, hold the Power key for about 10 seconds)."
+            fi
+            rm -f "$SPOOL/$_id.req"
+            return 111
+        fi
+        sleep 1; _i=$((_i + 1))
+    done
+    if [ ! -f "$SPOOL/$_id.rc" ]; then
+        echo "newdroid: root command did not finish in 15 minutes — giving up."
+        rm -f "$SPOOL/$_id.req" "$SPOOL/$_id.out" 2>/dev/null
+        return 111
+    fi
+    # Anything written between the last poll and the exit code.
+    if [ -f "$SPOOL/$_id.out" ]; then
+        _sz=$(_fsize "$SPOOL/$_id.out")
+        [ "${_sz:-0}" -gt "$_off" ] && dd if="$SPOOL/$_id.out" bs=1 skip="$_off" count=$((_sz - _off)) 2>/dev/null
+    fi
+    _rc=$(cat "$SPOOL/$_id.rc" 2>/dev/null)
+    rm -f "$SPOOL/$_id.out" "$SPOOL/$_id.rc" 2>/dev/null
+    return ${_rc:-111}
+}
+
+no_root() {
+    cat <<'MSG'
+newdroid: no way to gain root on this device.
+
+  Everything here writes into the Android Player's own tree, which is root-owned.
+  Setuid-to-root is blocked on this image, so privilege comes from bb10-rootd: a
+  daemon started once per boot in the one every-boot root context there is.
+
+      apk add bb10-rootd
+      # then restart the device once (Power key > Restart; if it has not restarted
+      # after a minute, hold the Power key for about 10 seconds)
+
+  After that this command works with no `sudo` needed.
+MSG
+    exit 1
+}
+
+cmd=${1:-status}
+OV=$PKG/newdroid-overlay.sh
+STATE=$APK_HOME/var/lib/newdroid-state
+
+# THE DESIGN. The runtime lives in ONE image file that is union-mounted over the Player's
+# system dir AFTER each boot (RAM only). Nothing is ever written into the Player tree, so
+# any reboot boots the untouched signed stock files -- the boot that keeps root -- and a
+# rootd boot hook then re-arms it. (Writing it into the tree cost root on 3/3 devices.)
+#
+# WHY `sh -s < FILE` AND NEVER `sh FILE`: PathTrust gates code by inode and the apk install
+# root is not trusted, so a script there can be READ but not interpreted by path.
+# Mark arming-at-boot on. NOT `: > file`: in ksh a failed redirection on a special builtin ABORTS
+# the script, and the state dir belongs to whichever app installed newdroid first -- so an upgrade
+# from Rubus on a phone where Term49 had installed it stopped right here, and the root-side setup
+# never ran (Q5, 2026-10-26, r47 -> r50). The marker is usually there already; root fixes the dir's
+# mode afterwards (state_perms).
+nd_enable() {
+    mkdir -p "$STATE" 2>/dev/null
+    [ -f "$STATE/enabled" ] || ( echo > "$STATE/enabled" ) 2>/dev/null || echo "  (could not write $STATE/enabled)"
+    return 0
+}
+# batch521: FREE SPACE. The Player's appdata (where Android writes /data) gets ENOSPC once / has less than ~250 MB free
+# -- installs fail, native libraries cannot be prepared, and a core started at 248 MB died a minute after it came up
+# (r341, Q5); b521 saw an app's 11 MB write fail with 257 MB free. df / is the number that matters (rootdata staging
+# counts too; /dev/shmem does not). So: status warns under 300 MB, and on/install refuse to (re)start the core under
+# 280 MB (the floor plus room for the first minute of a fresh core). NEWDROID_LOWSPACE_OK=1 overrides.
+# batch528 MEASURED the floor exactly (Q5 .126): every write under /accounts/1000 (the Player's appdata = Android's
+# /data, shared storage) and /apps fails with ENOSPC once the file system's free blocks reach 65536 x 4 KB = 256 MiB,
+# for every uid including root; /accounts/devuser and /var keep working down to 0. statvfs does not show it
+# (f_bavail == f_bfree for every uid), so: room for Android = df's free KB - 262144. FLOOR_MB is that reserve.
+FLOOR_MB=256
+LOW_WARN_MB=300
+LOW_STOP_MB=280
+free_mb() { df -k / 2>/dev/null | sed -n '$p' | { read d t u f r; case "$f" in ''|*[!0-9]*) echo -1 ;; *) echo $((f / 1024)) ;; esac; }; }
+space_gate() {   # space_gate <what>: refuse to (re)start Android under LOW_STOP_MB free
+    sg_m=$(free_mb)
+    [ "$sg_m" -ge 0 ] && [ "$sg_m" -lt $LOW_STOP_MB ] || return 0
+    [ "${NEWDROID_LOWSPACE_OK:-}" = 1 ] && { echo "newdroid: only $sg_m MB free -- going ahead anyway (NEWDROID_LOWSPACE_OK=1)"; return 0; }
+    echo "newdroid: only $sg_m MB free on the device -- not ${1} Android 6 now. Nothing was changed."
+    echo "  BB10 keeps the last $FLOOR_MB MB of the device from apps: at $FLOOR_MB MB free Android's storage stops"
+    echo "  accepting writes, apps fail to install or start, and the runtime itself can stop."
+    echo "  Free at least $((LOW_STOP_MB - sg_m + 40)) MB (delete apps, photos or downloads), then run: newdroid $cmd"
+    echo "  (to try anyway: NEWDROID_LOWSPACE_OK=1 newdroid $cmd)"
+    exit 5
+}
+case "$cmd" in
+status)
+    echo "=== newdroid status ==="
+    if mount | grep -q " on $AR/system type"; then a="ARMED (Android 6, API 23)"; else a="not armed (stock Android 4.3)"; fi
+    echo "runtime         : $a"
+    [ -f "$STATE/enabled" ] && echo "arm at boot     : yes" || echo "arm at boot     : no"
+    if [ -d "$SPOOL" ]; then echo "root (bb10-rootd): spool present"
+    else                     echo "root (bb10-rootd): ABSENT (apk add bb10-rootd)"; fi
+    # batch529: "ready" is not proof the core is alive -- it died at .126 (lmk killed init after system_server's
+    # death) and status went on saying "ready: yes". The overlay's watcher (corewatch) writes $CD when it judges the
+    # core down; this also looks itself: Android processes are counted from /proc ownership, which works for any user
+    # (pidin shows other users' processes to root only). system_server's pid is shown when we are root.
+    CD=/dev/shmem/newdroid-coredown
+    np=$(ls -ld /proc/[0-9]*/as 2>/dev/null | grep -c " android_")
+    ss=$(pidin -F "%a %U %A" 2>/dev/null | sed -n 's/^ *\([0-9][0-9]*\)  *810  *system_server *$/\1/p' | sed -n 1p)
+    restart_hint() { echo "                  Its apps were closed. Opening an Android app starts it again (about a minute);"
+                     echo "                  if it does not: newdroid on  (or restart the device)"; }
+    # down = no system_server (when we can see it: root), else fewer than 5 Android processes (a running core has 14-17
+    # on the Q5; a dead one can leave a shrimp or binder behind)
+    up=; if [ -n "$(pidin -F "%a" 2>/dev/null | sed -n 3p)" ]; then [ -n "$ss" ] && up=1; else [ "$np" -ge 5 ] && up=1; fi
+    if [ -f /dev/shmem/newdroid-ready ] && [ -n "$up" ]; then
+        echo "ready           : yes (since $(cat /dev/shmem/newdroid-ready))"
+        echo "core            : running (${ss:+system_server pid $ss, }$np Android processes)"
+        [ -f /dev/shmem/newdroid-corelast ] && echo "                  last: $(cat /dev/shmem/newdroid-corelast)"
+    elif [ -f /dev/shmem/newdroid-ready ]; then
+        echo "ready           : NO -- core: down (no system_server, $np Android processes; noticed just now)"
+        restart_hint
+    elif [ -f "$CD" ]; then
+        echo "ready           : NO -- core: down since $(sed -n 1p "$CD") ($(sed -n 2p "$CD"))"
+        [ -n "$up" ] && echo "                  (system_server is running again: it is being checked)"
+        restart_hint
+    elif mount | grep -q " on $AR/system type"; then
+        if [ -f /dev/shmem/newdroid-boot.run ] || [ -f /dev/shmem/newdroid-boot.lock ]; then
+            echo "ready           : not yet -- Android 6 is being started ($np Android processes)"
+        else
+            echo "ready           : no -- Android 6 is starting or stopping, or did not pass its check ($np Android processes; details: newdroid log)"
+        fi
+    fi
+    fm=$(free_mb)
+    if [ "$fm" -ge 0 ] && [ "$fm" -lt $LOW_WARN_MB ]; then
+        fu=$((fm - FLOOR_MB)); [ $fu -ge 0 ] || fu=0
+        echo "storage         : LOW -- $fm MB free, only $fu MB of it usable by Android apps (BB10 keeps the last"
+        echo "                  $FLOOR_MB MB from them). At $FLOOR_MB MB Android apps fail to install or start and the"
+        echo "                  runtime can stop; below $LOW_STOP_MB MB 'newdroid on/install' refuse to start it."
+        echo "                  Free some space (delete apps, photos or downloads)."
+    elif [ "$fm" -ge 0 ]; then echo "storage         : $fm MB free ($((fm - FLOOR_MB)) MB usable by Android apps)"; fi
+    # the Chromium WebView (wv-fold): in the running image, or why every app uses the built-in one
+    if [ -f "$AR/system/nd-cwebview/lib/.nrelro/.nd-shared-twin" ]; then
+        echo "web engine      : Chromium $(sed -n 1p "$PKG/webview/VERSION" 2>/dev/null) for every Android app (details: newdroid webview status)"
+    elif mount | grep -q " on $AR/system type"; then
+        w=$(sed -n 's/^left out: //p' /accounts/devuser/rootdata/ndov/webview.state 2>/dev/null)
+        echo "web engine      : the built-in WebView only -- Chromium is not in the running image${w:+ ($w)}; details: newdroid webview status"
+    fi
+    [ -f "$APK_HOME/var/lib/bb10-webview/SUMS" ] && echo "obsolete        : bb10-webview is still installed and no longer used: upgrade it (Upgrade All) or apk del bb10-webview (frees ~85 MB)"
+    if [ -s "$STATE/pending-apks" ]; then
+        echo "waiting to install (once Android 6 is running):"
+        while read p a; do echo "  ${a##*/}  ($p)"; done < "$STATE/pending-apks"
+    fi
+    ;;
+check)    /bin/sh -s check < "$OV" ;;
+install)  space_gate "setting up"
+          nd_enable
+          # group-writable: Android app packages queue their APKs here (pending-apks) from whichever
+          # app installs them -- Rubus and Term49 are different users in the same group
+          chmod 2775 "$STATE" 2>/dev/null
+          ND_QUIET_NOROOT=1   # the boot hook finishes the job; say that, not "try again"
+          ND_HEARTBEAT=1
+          # Announced from the root side, so it only prints when setup really starts now; without
+          # rootd the 111 branch below says "next restart" instead of contradicting this line.
+          as_root "echo 'Setting it up now (a few minutes on the first install)...'; /bin/sh -s install < '$OV'"; rc=$?
+          [ $rc = 111 ] && { echo; echo "newdroid: the runtime will be set up automatically the next time you"
+                             echo "  restart the device (bb10-rootd starts at boot). Nothing else to do."; exit 4; }
+          exit $rc ;;
+on)       space_gate "starting"
+          nd_enable
+          ND_HEARTBEAT=1
+          as_root "/bin/sh -s arm < '$OV'"; rc=$?;    [ $rc = 111 ] && no_root; exit $rc ;;
+off)      rm -f "$STATE/enabled"
+          as_root "/bin/sh -s disarm < '$OV'"; rc=$?; [ $rc = 111 ] && { echo "newdroid: disabled; it will not arm after the next restart."; exit 0; }; exit $rc ;;
+revert)   rm -rf "$STATE"
+          as_root "/bin/sh -s purge < '$OV'"; rc=$?;  [ $rc = 111 ] && { echo "newdroid: disabled. Restart the device -- it comes back on the stock runtime."
+                                                                  echo "  (A ~128 MB image file stays in /accounts/devuser/rootdata/ndov until root is available.)"; exit 0; }; exit $rc ;;
+sud)      as_root "/bin/sh -s < '$PKG/newdroid-sud.sh'"; rc=$?;     [ $rc = 111 ] && no_root; exit $rc ;;
+fixdata)  as_root "/bin/sh -s < '$PKG/newdroid-fixdata.sh'"; rc=$?; [ $rc = 111 ] && no_root; exit $rc ;;
+install-apks|apks)
+          # A split APK set: the base installs like any app (home-screen icon, permissions screen),
+          # its 32-bit ARM code and its resource splits are added for it.
+          [ -n "${2:-}" ] || { echo "usage: newdroid install-apks <file.apks|.xapk|.apkm|dir>"; exit 2; }
+          case "$2" in /*) f=$2 ;; *) f=$(pwd)/$2 ;; esac
+          case "$f" in *"'"*) echo "newdroid: the path must not contain a quote"; exit 2 ;; esac
+          as_root "/bin/sh -s apks '$f' < '$OV'"; rc=$?; [ $rc = 111 ] && no_root; exit $rc ;;
+queue)    # install the apps queued while Android 6 was not running (normally done a few minutes
+          # after each restart; this runs it now, e.g. after a declined or missed permissions screen)
+          as_root "/bin/sh -s queue-bg < '$OV'"; rc=$?; [ $rc = 111 ] && no_root; exit $rc ;;
+pmapp)    # batch506: slot-free installs (the overlay's pmapp, r339+). One result line: "OK ..." or "FAILED <reason>".
+          # The Android app packages' hooks call this (grep '^pmapp)'), as whichever app user runs apk.
+          grep -q '^pmapp)' "$OV" 2>/dev/null || { echo "FAILED this runtime version has no slot-free installs"; exit 2; }
+          case "${2:-}" in
+          install)
+              [ -n "${3:-}" ] || { echo "usage: newdroid pmapp install <file.apk|split-set dir|.apks|.xapk|.apkm>"; exit 2; }
+              case "$3" in /*) f=$3 ;; *) f=$(pwd)/$3 ;; esac
+              case "$f" in *"'"*) echo "FAILED the path must not contain a quote"; exit 2 ;; esac
+              [ -e "$f" ] || { echo "FAILED no such file: $f"; exit 2; }
+              if [ -f "$f" ] && grep -q '^PMAPP_STAGE=1' "$OV" 2>/dev/null; then
+                  # batch524: the overlay stages it itself (a hard link on the same filesystem, else RAM, else a copy):
+                  # the copy made here doubled the space an install needs (64 MB APK refused at 438 MB free, batch521)
+                  as_root "/bin/sh -s pmapp install '$f' < '$OV'"; rc=$?
+              elif [ -f "$f" ]; then
+                  # (an overlay before batch524) Root works on its own copy (named by our pid, in the runtime's /data, which exists while Android 6
+                  # runs -- pmapp needs that anyway): bar-install run as root cannot parse an APK in the apk tree
+                  # itself (the overlay's drain stages for the same reason). .apks/.xapk/.apkm keep their suffix.
+                  case "$f" in *.apks|*.xapk|*.apkm|*.zip) x=${f##*.} ;; *) x=apk ;; esac
+                  as_root "t=/data/local/tmp/nd-pmapp.$$.$x; [ -d /data/local/tmp ] || { echo 'FAILED Android 6 is not running'; exit 1; }
+                           cat '$f' > \$t 2>/dev/null || { rm -f \$t; echo 'FAILED could not read $f (storage full?)'; exit 1; }
+                           chmod 644 \$t; /bin/sh -s pmapp install \$t < '$OV'; r=\$?; rm -f \$t; exit \$r"; rc=$?
+              else
+                  as_root "/bin/sh -s pmapp install '$f' < '$OV'"; rc=$?
+              fi ;;
+          uninstall)
+              case "${3:-}" in ''|*[!A-Za-z0-9_.]*) echo "usage: newdroid pmapp uninstall <android package>"; exit 2 ;; esac
+              as_root "/bin/sh -s pmapp uninstall '$3' < '$OV'"; rc=$? ;;
+          tidy)  # batch503: BB10's /apps copy of each slot-free app becomes a hard link to /data/app (one copy stored)
+              as_root "/bin/sh -s pmapp tidy < '$OV'"; rc=$? ;;
+          *)  echo "usage: newdroid pmapp install <file.apk> | uninstall <android package> | tidy"; exit 2 ;;
+          esac
+          # ND_QUIET_NOROOT (the package hooks): no lecture, they fall back to the BlackBerry installer on 111
+          [ $rc = 111 ] && { [ -n "${ND_QUIET_NOROOT:-}" ] && { echo "FAILED no route to root (bb10-rootd not running)"; exit 111; }; no_root; }
+          exit $rc ;;
+syscards|pmcards)
+          # the home-screen cards of the bundled apps (syscards) and of slot-free apps (pmcards); normally re-added
+          # at every start of Android 6. No argument = add them now; "off" = remove them (pmcards: "discover" also
+          # looks for slot-free apps installed by other means).
+          case "${2:-}" in ""|off) ;; discover) [ "$cmd" = pmcards ] || { echo "usage: newdroid syscards [off]"; exit 2; } ;;
+          *) [ "$cmd" = pmcards ] && echo "usage: newdroid pmcards [off|discover]" || echo "usage: newdroid syscards [off]"; exit 2 ;; esac
+          as_root "/bin/sh -s $cmd ${2:-} < '$OV'"; rc=$?; [ $rc = 111 ] && no_root; exit $rc ;;
+webview)  # the Chromium WebView (part of this package, on for every app): edits the world-readable switch files the
+          # framework reads at each app process start (/data/local/tmp/nd-cwebview.*). Root: they live in the Player's data dir.
+          shift
+          for a in "$@"; do case "$a" in *[!A-Za-z0-9._-]*) echo "newdroid: not a package name: '$a'"; exit 2;; esac; done
+          as_root "/bin/sh -s webview $* < '$OV'"; rc=$?; [ $rc = 111 ] && no_root; exit $rc ;;
+log)      # this boot's log, then the history kept across boots (arm attempts, failures with the
+          # core's own log lines, queued app installs)
+          as_root "R=/accounts/devuser/rootdata; cat \$R/newdroid-boot.log 2>/dev/null || echo 'no boot log yet'
+                   [ -f \$R/newdroid-history.log ] && { echo; echo '--- history (last 80 lines)'; n=\$(wc -l < \$R/newdroid-history.log); s=\$((n - 79)); [ \$s -lt 1 ] && s=1; sed -n \"\$s,\\\$p\" \$R/newdroid-history.log; }"; rc=$?; [ $rc = 111 ] && no_root; exit $rc ;;
+*)
+    echo "usage: newdroid {status|check|install|on|off|revert|install-apks|queue|pmapp|syscards|pmcards|sud|fixdata|log|webview}"
+    exit 2
+    ;;
+esac
