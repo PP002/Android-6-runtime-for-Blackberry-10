@@ -1,0 +1,225 @@
+--- a/com/android/server/TelephonyRegistry.smali
++++ b/com/android/server/TelephonyRegistry.smali
+@@ -823,7 +823,7 @@
+ 
+     .line 794
+     :cond_17
+-    and-int/lit16 v0, p1, 0xec
++    and-int/lit16 v0, p1, 0xc
+ 
+     if-eqz v0, :cond_22
+ 
+--- a/com/android/server/am/ActivityManagerService.smali
++++ b/com/android/server/am/ActivityManagerService.smali
+@@ -22863,9 +22863,9 @@
+ 
+     .local v11, "i":I
+     :goto_42
+-    if-ge v11, v9, :cond_d5
+-
+-    if-lez p1, :cond_d5
++    if-ge v11, v9, :cond_e0
++
++    if-lez p1, :cond_e0
+ 
+     .line 6168
+     move-object/from16 v0, p0
+@@ -22951,7 +22951,7 @@
+     .local v14, "rti":Landroid/app/ActivityManager$RecentTaskInfo;
+     iget v1, v15, Lcom/android/server/am/TaskRecord;->numActivities:I
+ 
+-    if-lez v1, :cond_bf
++    if-lez v1, :cond_c9
+ 
+     iget v1, v15, Lcom/android/server/am/TaskRecord;->taskId:I
+ 
+@@ -22967,22 +22967,33 @@
+ 
+     iput v1, v14, Landroid/app/ActivityManager$RecentTaskInfo;->numActivities:I
+ 
++    iget-object v1, v15, Lcom/android/server/am/TaskRecord;->realActivity:Landroid/content/ComponentName;
++
++    if-nez v1, :cond_8d
++
++    iget-object v1, v15, Lcom/android/server/am/TaskRecord;->origActivity:Landroid/content/ComponentName;
++
++    :cond_8d
++    iput-object v1, v14, Landroid/app/ActivityManager$RecentTaskInfo;->baseActivity:Landroid/content/ComponentName;
++
++    iput-object v1, v14, Landroid/app/ActivityManager$RecentTaskInfo;->topActivity:Landroid/content/ComponentName;
++
+     .line 6186
+     new-instance v2, Landroid/content/Intent;
+ 
+     iget-object v1, v15, Lcom/android/server/am/TaskRecord;->intent:Landroid/content/Intent;
+ 
+-    if-eqz v1, :cond_c1
++    if-eqz v1, :cond_cb
+ 
+     iget-object v1, v15, Lcom/android/server/am/TaskRecord;->intent:Landroid/content/Intent;
+ 
+-    :goto_8f
++    :goto_99
+     invoke-direct {v2, v1}, Landroid/content/Intent;-><init>(Landroid/content/Intent;)V
+ 
+     iput-object v2, v14, Landroid/app/ActivityManager$RecentTaskInfo;->baseIntent:Landroid/content/Intent;
+ 
+     .line 6188
+-    if-nez v10, :cond_9e
++    if-nez v10, :cond_a8
+ 
+     .line 6189
+     iget-object v2, v14, Landroid/app/ActivityManager$RecentTaskInfo;->baseIntent:Landroid/content/Intent;
+@@ -22994,7 +23005,7 @@
+     invoke-virtual {v2, v1}, Landroid/content/Intent;->replaceExtras(Landroid/os/Bundle;)Landroid/content/Intent;
+ 
+     .line 6191
+-    :cond_9e
++    :cond_a8
+     iget-object v1, v15, Lcom/android/server/am/TaskRecord;->origActivity:Landroid/content/ComponentName;
+ 
+     iput-object v1, v14, Landroid/app/ActivityManager$RecentTaskInfo;->origActivity:Landroid/content/ComponentName;
+@@ -23003,19 +23014,19 @@
+     iget-object v1, v15, Lcom/android/server/am/ThumbnailHolder;->lastDescription:Ljava/lang/CharSequence;
+ 
+     iput-object v1, v14, Landroid/app/ActivityManager$RecentTaskInfo;->description:Ljava/lang/CharSequence;
+-    :try_end_a6
+-    .catchall {:try_start_16 .. :try_end_a6} :catchall_d7
++    :try_end_b0
++    .catchall {:try_start_16 .. :try_end_b0} :catchall_e2
+ 
+     .line 6194
+     and-int/lit8 v1, p2, 0x2
+ 
+-    if-eqz v1, :cond_b9
++    if-eqz v1, :cond_c3
+ 
+     .line 6197
+-    :try_start_aa
++    :try_start_b4
+     iget-object v1, v14, Landroid/app/ActivityManager$RecentTaskInfo;->origActivity:Landroid/content/ComponentName;
+ 
+-    if-eqz v1, :cond_c4
++    if-eqz v1, :cond_ce
+ 
+     .line 6198
+     iget-object v1, v14, Landroid/app/ActivityManager$RecentTaskInfo;->origActivity:Landroid/content/ComponentName;
+@@ -23025,18 +23036,18 @@
+     move/from16 v0, p3
+ 
+     invoke-interface {v12, v1, v2, v0}, Landroid/content/pm/IPackageManager;->getActivityInfo(Landroid/content/ComponentName;II)Landroid/content/pm/ActivityInfo;
+-    :try_end_b6
+-    .catch Landroid/os/RemoteException; {:try_start_aa .. :try_end_b6} :catch_da
+-    .catchall {:try_start_aa .. :try_end_b6} :catchall_d7
++    :try_end_c0
++    .catch Landroid/os/RemoteException; {:try_start_b4 .. :try_end_c0} :catch_e5
++    .catchall {:try_start_b4 .. :try_end_c0} :catchall_e2
+ 
+     move-result-object v1
+ 
+     if-eqz v1, :cond_56
+ 
+     .line 6213
+-    :cond_b9
+-    :goto_b9
+-    :try_start_b9
++    :cond_c3
++    :goto_c3
++    :try_start_c3
+     invoke-virtual {v13, v14}, Ljava/util/ArrayList;->add(Ljava/lang/Object;)Z
+ 
+     .line 6214
+@@ -23045,25 +23056,25 @@
+     goto :goto_56
+ 
+     .line 6184
+-    :cond_bf
++    :cond_c9
+     const/4 v1, -0x1
+ 
+     goto :goto_7d
+ 
+     .line 6186
+-    :cond_c1
++    :cond_cb
+     iget-object v1, v15, Lcom/android/server/am/TaskRecord;->affinityIntent:Landroid/content/Intent;
+-    :try_end_c3
+-    .catchall {:try_start_b9 .. :try_end_c3} :catchall_d7
+-
+-    goto :goto_8f
++    :try_end_cd
++    .catchall {:try_start_c3 .. :try_end_cd} :catchall_e2
++
++    goto :goto_99
+ 
+     .line 6202
+-    :cond_c4
+-    :try_start_c4
++    :cond_ce
++    :try_start_ce
+     iget-object v1, v14, Landroid/app/ActivityManager$RecentTaskInfo;->baseIntent:Landroid/content/Intent;
+ 
+-    if-eqz v1, :cond_b9
++    if-eqz v1, :cond_c3
+ 
+     .line 6203
+     iget-object v1, v14, Landroid/app/ActivityManager$RecentTaskInfo;->baseIntent:Landroid/content/Intent;
+@@ -23075,21 +23086,21 @@
+     move/from16 v0, p3
+ 
+     invoke-interface {v12, v1, v2, v3, v0}, Landroid/content/pm/IPackageManager;->queryIntentActivities(Landroid/content/Intent;Ljava/lang/String;II)Ljava/util/List;
+-    :try_end_d1
+-    .catch Landroid/os/RemoteException; {:try_start_c4 .. :try_end_d1} :catch_da
+-    .catchall {:try_start_c4 .. :try_end_d1} :catchall_d7
++    :try_end_db
++    .catch Landroid/os/RemoteException; {:try_start_ce .. :try_end_db} :catch_e5
++    .catchall {:try_start_ce .. :try_end_db} :catchall_e2
+ 
+     move-result-object v1
+ 
+-    if-nez v1, :cond_b9
+-
+-    goto :goto_56
++    if-nez v1, :cond_c3
++
++    goto/16 :goto_56
+ 
+     .line 6217
+     .end local v14    # "rti":Landroid/app/ActivityManager$RecentTaskInfo;
+     .end local v15    # "tr":Lcom/android/server/am/TaskRecord;
+-    :cond_d5
+-    :try_start_d5
++    :cond_e0
++    :try_start_e0
+     monitor-exit p0
+ 
+     return-object v13
+@@ -23100,12 +23111,12 @@
+     .end local v11    # "i":I
+     .end local v12    # "pm":Landroid/content/pm/IPackageManager;
+     .end local v13    # "res":Ljava/util/ArrayList;, "Ljava/util/ArrayList<Landroid/app/ActivityManager$RecentTaskInfo;>;"
+-    :catchall_d7
++    :catchall_e2
+     move-exception v1
+ 
+     monitor-exit p0
+-    :try_end_d9
+-    .catchall {:try_start_d5 .. :try_end_d9} :catchall_d7
++    :try_end_e4
++    .catchall {:try_start_e0 .. :try_end_e4} :catchall_e2
+ 
+     throw v1
+ 
+@@ -23117,10 +23128,10 @@
+     .restart local v13    # "res":Ljava/util/ArrayList;, "Ljava/util/ArrayList<Landroid/app/ActivityManager$RecentTaskInfo;>;"
+     .restart local v14    # "rti":Landroid/app/ActivityManager$RecentTaskInfo;
+     .restart local v15    # "tr":Lcom/android/server/am/TaskRecord;
+-    :catch_da
++    :catch_e5
+     move-exception v1
+ 
+-    goto :goto_b9
++    goto :goto_c3
+ .end method
+ 
+ .method private ndGetTasks0(IILandroid/app/IThumbnailReceiver;)Ljava/util/List;

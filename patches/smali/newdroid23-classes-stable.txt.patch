@@ -1,0 +1,10 @@
+--- a/newdroid23-classes-stable.txt
++++ b/newdroid23-classes-stable.txt
+@@ -216,6 +216,7 @@
+ Landroid/media/MediaSync$OnErrorListener;
+ Landroid/media/MediaSync;
+ Landroid/media/MediaTimestamp;
++Landroid/media/NdImageReaderGl;
+ Landroid/media/PlaybackParams$1;
+ Landroid/media/PlaybackParams;
+ Landroid/media/Rating$1;

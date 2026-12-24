@@ -1,0 +1,101 @@
+--- a/newdroid-overlay.sh
++++ b/newdroid-overlay.sh
+@@ -72,7 +72,14 @@
+ # uses for a warning); the log/bail block is repacked to fit (same tag via [sp,#28], clazz->descriptor via r4).
+ # Only the path that today fails the link changes: every class that links on stock 4.3 gets the identical vtable
+ # (non-final package-private overrides stay as 4.3 does them, b/7301030). Opt-out: touch $RD/nd-stock-dvm, rebuild.
+-STOCK_DVM="3783597269 941764"; PATCHED_DVM="3095310884 941764"; DVM_OFF=615028
++STOCK_DVM="3783597269 941764"; PATCHED_DVM="512900853 941764"; DVM_OFF=615028; DVM_DETACH_OFF=466004
++# lib/hw/camera.default.so: BB10's 2014 square-screen quirk list includes "com.tencent.mm",
++# restricting preview-size-values to square-only (720x720,480x480,352x352), rejecting 640x480
++# in ACamera::isValidResolution ("Preview size should be square: 640x480"), and injecting
++# 90/270-deg preview callback rotation. Patching byte 0x38e98 (233112: 'c'->'X') disables
++# the legacy com.tencent.mm quirk so modern WeChat gets native 640x480/1280x720 preview.
++# Opt-out: touch $RD/nd-stock-cam, rebuild.
++STOCK_CAM="3288820274 275448"; PATCHED_CAM="3271628744 275448"; CAM_OFF=233112
+ # /system/bin/linker_helper, the android ELF loader of EXEC'D android programs, with the cx.so
+ # preload and /system/lib lookups (package: bin/linker_helper.nd; make-linker-helper.py says why).
+ # No stock program uses this loader -- all 54 files in /system/bin are QNX-native -- so it only
+@@ -98,7 +105,7 @@
+ STOCK_ICU="543335898 11608560"
+ # Bump when prep() builds a different image from the same payload (e.g. 2 = CA store added),
+ # so a package upgrade rebuilds existing images instead of keeping the old one. (3 = etc/nd-*.txt.)
+-IMGVER=34  # 34 = b536: Chromium-based browsers in the built-in WebView exclusions (etc/nd-cwebview-exclude.txt); 33 = r346: lib/libc++.so -> nd/libc++.so symlink (SoLoader finds the platform libc++ on its system path; Instagram); 32 = batch527: libdvm.so createVtable package-private final patch (dvm-ppfinal.bytes); 31 = r341 (b507): batch505 libstagefright.so MediaCodec FlushCompleted patch (CHECK_EQ(mState, FLUSHING) -> ignored, AOSP 5+; b505 had claimed 29); 30 = r340: batch503 pmapp keeps one copy of a slot-free APK (hard link + pmapp tidy) and batch502 lib/nd/libc++.so with std::__1 aliases; 29 = r339: batch498 /system/nd-syscards/ (card icons of the bundled apps etc/nd-syscards.txt registers); 28 = batch491: cacerts named by subject_hash_old (Android names; with the batch491 core.jar) + libssl SESSION_MAY_NOT_BE_CREATED pin; 27 = r337: batch489 libjavacrypto.so in LIBS (AOSP 6 conscrypt JNI; image lib/ + arm pathtrust), with batch487 telephony-common in the payload; 26 = batch484: build.cfg dalvik.vm.heapsize=384m (largeHeap ceiling 512m -> 384m, matches vmopts -Xmx384m); 25 = batch481: Roboto 2 fonts for every Roboto family + sans-serif-light/-thin bold faces + sans-serif-condensed-light (fonts/ in the payload); 24 = r331: apigap (batch471-473: MediaCodec Image, ImageWriter, Element.YUV, RS strict float3 -0.0; framework.jar + L1 jar + libdexinj, no overlay logic change); 23 = r330: the Chromium WebView is part of bb10-newdroid ($PKG/webview), on for every app, etc/nd-cwebview-exclude.txt + nd-cwebview/chrome-version (wv-fold, which claimed 20); 22 = r329: OpenSSL 1.0.2u libcrypto.so + libssl.so (ossl) + media-pdf soft codecs (opus/vp9/hevc/mpeg2; vpx encoder not listed) + libndpdf.so; 21 = r328 merge (nd-gaps1 + later overlay changes in this release; wv-fold also claimed 20); 20 = IANA tzdata 2026f + ICU tz resources, etc/permissions: org.apache.http.legacy library + android.software.webview feature, NdSysIntents (nd-gaps1); 19 = Chromium WebView from bb10-webview in /system/nd-cwebview + app/webview.apk, pre-built shared twin (wv-pkg); 18 = fonts: medium family's bold faces as NdMedium-Bold*.ttf copies (r320-fonts v2); 17 = fonts/Roboto-Medium+Black + etc/system_fonts.xml (r320-fonts); 16 = nd-screencap direct write on /dev/shmem (r319b); 15 = bin/nd-screencap; 14 = bin/linker (constructor stack of exec'd programs); 13 = linker_helper + cx.so + libndq.so (terminals for exec'd programs); 4 = WebView TLS 1.2 (libchromium_net.so), 5 = ro.opengles.version, 6 = libndwebp.so, 7 = lib/nd/libc++.so, 8 = bin/appops, 9 = abilist + ro.boot.hardware, 10 = Binder identity patch, 11 = binder stopProcess patch, 12 = ro.debuggable + ro.adb.secure + security_patch
++IMGVER=35  # 34 = b536: Chromium-based browsers in the built-in WebView exclusions (etc/nd-cwebview-exclude.txt); 33 = r346: lib/libc++.so -> nd/libc++.so symlink (SoLoader finds the platform libc++ on its system path; Instagram); 32 = batch527: libdvm.so createVtable package-private final patch (dvm-ppfinal.bytes); 31 = r341 (b507): batch505 libstagefright.so MediaCodec FlushCompleted patch (CHECK_EQ(mState, FLUSHING) -> ignored, AOSP 5+; b505 had claimed 29); 30 = r340: batch503 pmapp keeps one copy of a slot-free APK (hard link + pmapp tidy) and batch502 lib/nd/libc++.so with std::__1 aliases; 29 = r339: batch498 /system/nd-syscards/ (card icons of the bundled apps etc/nd-syscards.txt registers); 28 = batch491: cacerts named by subject_hash_old (Android names; with the batch491 core.jar) + libssl SESSION_MAY_NOT_BE_CREATED pin; 27 = r337: batch489 libjavacrypto.so in LIBS (AOSP 6 conscrypt JNI; image lib/ + arm pathtrust), with batch487 telephony-common in the payload; 26 = batch484: build.cfg dalvik.vm.heapsize=384m (largeHeap ceiling 512m -> 384m, matches vmopts -Xmx384m); 25 = batch481: Roboto 2 fonts for every Roboto family + sans-serif-light/-thin bold faces + sans-serif-condensed-light (fonts/ in the payload); 24 = r331: apigap (batch471-473: MediaCodec Image, ImageWriter, Element.YUV, RS strict float3 -0.0; framework.jar + L1 jar + libdexinj, no overlay logic change); 23 = r330: the Chromium WebView is part of bb10-newdroid ($PKG/webview), on for every app, etc/nd-cwebview-exclude.txt + nd-cwebview/chrome-version (wv-fold, which claimed 20); 22 = r329: OpenSSL 1.0.2u libcrypto.so + libssl.so (ossl) + media-pdf soft codecs (opus/vp9/hevc/mpeg2; vpx encoder not listed) + libndpdf.so; 21 = r328 merge (nd-gaps1 + later overlay changes in this release; wv-fold also claimed 20); 20 = IANA tzdata 2026f + ICU tz resources, etc/permissions: org.apache.http.legacy library + android.software.webview feature, NdSysIntents (nd-gaps1); 19 = Chromium WebView from bb10-webview in /system/nd-cwebview + app/webview.apk, pre-built shared twin (wv-pkg); 18 = fonts: medium family's bold faces as NdMedium-Bold*.ttf copies (r320-fonts v2); 17 = fonts/Roboto-Medium+Black + etc/system_fonts.xml (r320-fonts); 16 = nd-screencap direct write on /dev/shmem (r319b); 15 = bin/nd-screencap; 14 = bin/linker (constructor stack of exec'd programs); 13 = linker_helper + cx.so + libndq.so (terminals for exec'd programs); 4 = WebView TLS 1.2 (libchromium_net.so), 5 = ro.opengles.version, 6 = libndwebp.so, 7 = lib/nd/libc++.so, 8 = bin/appops, 9 = abilist + ro.boot.hardware, 10 = Binder identity patch, 11 = binder stopProcess patch, 12 = ro.debuggable + ro.adb.secure + security_patch
+ export PYTHONHOME=/usr
+ 
+ ck()  { cksum < "$1" 2>/dev/null | { read a b c; echo "$a $b"; }; }
+@@ -1395,8 +1402,20 @@
+     if [ "$(ck $SYS/lib/libdvm.so)" = "$STOCK_DVM" ] && [ -f $S/bin/dvm-ppfinal.bytes ] && [ ! -f $RD/nd-stock-dvm ]; then
+         cat $SYS/lib/libdvm.so > $MNT/lib/libdvm.so
+         dd if=$S/bin/dvm-ppfinal.bytes of=$MNT/lib/libdvm.so bs=1 seek=$DVM_OFF conv=notrunc >/dev/null 2>&1
++        [ -f $S/bin/dvm-detach.bytes ] && dd if=$S/bin/dvm-detach.bytes of=$MNT/lib/libdvm.so bs=1 seek=$DVM_DETACH_OFF conv=notrunc >/dev/null 2>&1
+         [ "$(ck $MNT/lib/libdvm.so)" = "$PATCHED_DVM" ] || { rm -f $MNT/lib/libdvm.so; say "Dalvik package-private final patch did not verify -- stock libdvm.so kept"; }
+     else say "libdvm.so is not the stock file (or nd-stock-dvm) -- Dalvik package-private final patch skipped"; fi
++    if [ "$(ck $SYS/lib/hw/camera.default.so)" = "$STOCK_CAM" ] && [ ! -f $RD/nd-stock-cam ]; then
++        mkdir -p $MNT/lib/hw
++        cat $SYS/lib/hw/camera.default.so > $MNT/lib/hw/camera.default.so
++        print -n X | dd of=$MNT/lib/hw/camera.default.so bs=1 seek=$CAM_OFF count=1 conv=notrunc >/dev/null 2>&1
++        if [ "$(ck $MNT/lib/hw/camera.default.so)" = "$PATCHED_CAM" ]; then
++            say "camera.default.so: disabled legacy square-only com.tencent.mm quirk"
++        else
++            rm -f $MNT/lib/hw/camera.default.so; rmdir $MNT/lib/hw 2>/dev/null
++            say "camera.default.so patch did not verify -- stock camera.default.so kept"
++        fi
++    else say "camera.default.so is not the stock file (or nd-stock-cam) -- skipped"; fi
+     if [ -f $S/ssl/libcrypto.so ] && [ -f $S/ssl/libssl.so ] && [ ! -f $RD/nd-stock-ssl ] \
+        && [ "$(ck $SYS/lib/libcrypto.so)" = "$STOCK_CRYPTO" ] && [ "$(ck $SYS/lib/libssl.so)" = "$STOCK_SSL" ]; then
+         cat $S/ssl/libcrypto.so > $MNT/lib/libcrypto.so; cat $S/ssl/libssl.so > $MNT/lib/libssl.so
+@@ -1654,7 +1673,7 @@
+     for f in $(ls $SYS/etc/security/cacerts 2>/dev/null); do [ -e $CDST/$f ] || mkdir $CDST/$f; done
+     chown -R apps:10011 $MNT; chmod 755 $MNT $MNT/framework $MNT/app $MNT/bin $MNT/lib $MNT/native $MNT/native/lib
+     chmod 644 $MNT/framework/* $MNT/app/* $CDST/*; chmod 640 $MNT/build.cfg; chmod 755 $MNT/etc $MNT/etc/security $CDST
+-    chmod 777 $MNT/bin/app_process; chmod 755 $MNT/lib/* $MNT/native/lib/*
++    chmod 777 $MNT/bin/app_process; chmod 755 $MNT/lib/* $MNT/native/lib/*; [ -f $MNT/lib/hw/camera.default.so ] && chmod 755 $MNT/lib/hw/camera.default.so
+     AP=$(ck $MNT/bin/app_process)
+     umount $MNT; loop_down ndovp
+     [ "$AP" = "$SWAPPED_AP" ] || { rm -f "$IMG"; die "built injector binary is $AP, expected $SWAPPED_AP -- image discarded"; }
+@@ -1741,6 +1760,7 @@
+     [ "$(ck $SYS/lib/libbinder.so)" = "$PATCHED_BND" ] && echo lib/libbinder.so
+     [ "$(ck $SYS/lib/libstagefright.so)" = "$PATCHED_SF" ] && echo lib/libstagefright.so
+     [ "$(ck $SYS/lib/libdvm.so)" = "$PATCHED_DVM" ] && echo lib/libdvm.so
++    [ "$(ck $SYS/lib/hw/camera.default.so)" = "$PATCHED_CAM" ] && echo lib/hw/camera.default.so
+     [ "$(ck $SYS/lib/libcrypto.so)" = "$NEW_CRYPTO" ] && [ "$(ck $SYS/lib/libssl.so)" = "$NEW_SSL" ] && { echo lib/libcrypto.so; echo lib/libssl.so; }
+     for l in $NLIBS; do [ -f $SYS/native/lib/$l ] && echo native/lib/$l; done
+     # the Chromium WebView's pre-built twins (the raw lib/<name>.so are hard links to them: same inode)
+@@ -1811,6 +1831,7 @@
+     preflight
+     rm -f $READY
+     storage_link
++    /sbin/sysctl -w net.inet6.ip6.v6only=0 >/dev/null 2>&1 || true
+     ph "arm: stopping the stock core (procs $(cnt))"
+     say "stopping the stock Android runtime..."
+     core_stop || say "WARNING: the stock core did not fully stop"
+@@ -2560,7 +2581,26 @@
+ }
+ 
+ # Mark this boot's runtime ready and install what Android app packages queued while it was not.
+-ready() { date > $READY; chmod 644 $READY; rm -f $COREDOWN; }
++wx_ssl_keep() {
++    wx_s=$RD/wechat_8042_ssl_patched; wx_d=/data/app-lib/com.tencent.mm-1; wx_n=/data/data/com.tencent.mm/cache/.nrelro
++    [ -d "$wx_s" ] && [ -d "$wx_d" ] && [ -f "$wx_s/libwechatmm.so" ] || return 0
++    grep -q '<package name="com.tencent.mm" .*version="2460"' /data/system/packages.xml 2>/dev/null || return 0
++    if [ "$(ck "$wx_d/libwechatmm.so")" = "$(ck "$wx_s/libwechatmm.so")" ] \
++       && [ -f "$wx_d/libwxcrpt.so" ] && [ -f "$wx_d/libwxs.so" ]; then return 0; fi
++    wx_o=$(ls -ldn "$wx_d" 2>/dev/null | awk '{print $3":"$4}')
++    wx_c=0
++    for wx_f in "$wx_s"/*.so; do
++        [ -f "$wx_f" ] || continue
++        wx_b=${wx_f##*/}
++        cat "$wx_f" > "$wx_d/$wx_b.ndtmp" 2>/dev/null && mv -f "$wx_d/$wx_b.ndtmp" "$wx_d/$wx_b" 2>/dev/null || { rm -f "$wx_d/$wx_b.ndtmp"; continue; }
++        [ -n "$wx_o" ] && chown "$wx_o" "$wx_d/$wx_b" 2>/dev/null
++        chmod 755 "$wx_d/$wx_b" 2>/dev/null
++        [ -f "$wx_n/$wx_b" ] && rm -f "$wx_n/$wx_b" 2>/dev/null
++        wx_c=$((wx_c + 1))
++    done
++    hist wx_ssl "restored $wx_c patched WeChat 8.0.42 libs after PM scan"
++}
++ready() { /sbin/sysctl -w net.inet6.ip6.v6only=0 >/dev/null 2>&1 || true; wx_ssl_keep; date > $READY; chmod 644 $READY; rm -f $COREDOWN; }
+ # The queue's dir is created by whichever app installed newdroid (Rubus or Term49 -- different users,
+ # one group), and before r50 only its owner could write it. Root opens it to the group.
+ state_perms() { [ -d $STATE ] && chmod 2775 $STATE 2>/dev/null; [ -f $QUEUE ] && chmod 664 $QUEUE 2>/dev/null; }

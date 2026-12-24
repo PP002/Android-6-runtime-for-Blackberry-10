@@ -6,6 +6,16 @@ Patched Android 6.0 (API 23) runtime overlay for **rooted BlackBerry 10 OS `10.3
 > - Root on BlackBerry 10: **AutoRoot** by Oleksandr ([bb10.root.sx](https://bb10.root.sx/))
 > - Android 6 runtime (`bb10-newdroid`): **Rubus** ([rubus.whytofly.de](https://rubus.whytofly.de/))
 
+## Source Code & Patches (Review / Upstream Merge)
+
+Full source code, unified diffs against upstream `bb10-newdroid` (`r350` / `IMGVER=34`), and reproducible native patch scripts are included for review:
+
+- [`PATCHES.md`](PATCHES.md) — maintainer review guide separating **general Android 6 runtime fixes** (recommended for upstream) from **device-/app-specific workarounds** (optional)
+- [`src/`](src/) — new runtime class source (`NdImageReaderGl.java` and exact compiled `NdImageReaderGl.smali`)
+- [`patches/overlay/newdroid-overlay.sh.patch`](patches/overlay/newdroid-overlay.sh.patch) — unified diff for `newdroid-overlay.sh`
+- [`patches/smali/`](patches/smali/) — unified smali diffs for `core.jar`, `framework.jar`, `services.jar`, `framework-newdroid23-full.jar` (`ImageReader.smali`), and `newdroid23-classes-stable.txt`
+- [`patches/native/`](patches/native/) — reproducible `libdexinj.so` ARM Thumb patcher (`patch_libdexinj.py`), `libdvm.so` thread auto-detach patch (`dvm-detach.bytes` + `dvm-detach.md`), and `emutls_lock` fix (`emutls-lock.md`)
+
 ## Requirements
 
 - Rooted BlackBerry 10 phone running **OS `10.3.3.3216`**

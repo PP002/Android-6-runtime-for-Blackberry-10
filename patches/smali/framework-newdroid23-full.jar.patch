@@ -1,0 +1,318 @@
+--- a/android/media/ImageReader.smali
++++ b/android/media/ImageReader.smali
+@@ -33,6 +33,8 @@
+ 
+ .field private ndFormat:I
+ 
++.field private ndGl:Landroid/media/NdImageReaderGl;
++
+ .field private ndHeight:I
+ 
+ .field private ndListener:Landroid/media/ImageReader$OnImageAvailableListener;
+@@ -365,7 +367,7 @@
+     .line 179
+     monitor-exit p0
+     :try_end_1a
+-    .catchall {:try_start_1 .. :try_end_1a} :catchall_52
++    .catchall {:try_start_1 .. :try_end_1a} :catchall_6a
+ 
+     .line 180
+     const/4 v2, 0x0
+@@ -406,92 +408,121 @@
+ 
+     .line 184
+     :try_start_30
++    iget-object v2, p0, Landroid/media/ImageReader;->ndGl:Landroid/media/NdImageReaderGl;
++
++    if-eqz v2, :cond_48
++
++    iput-object v1, p0, Landroid/media/ImageReader;->ndGl:Landroid/media/NdImageReaderGl;
++
+     iget-object v0, p0, Landroid/media/ImageReader;->ndSurface:Landroid/view/Surface;
+ 
+-    if-eqz v0, :cond_42
++    if-eqz v0, :cond_3f
++
++    sget-object v3, Landroid/media/ImageReader;->ND_BY_SURFACE:Ljava/util/Map;
++
++    invoke-interface {v3, v0}, Ljava/util/Map;->remove(Ljava/lang/Object;)Ljava/lang/Object;
++
++    :cond_3f
++    iput-object v1, p0, Landroid/media/ImageReader;->ndSurface:Landroid/view/Surface;
++
++    iput-object v1, p0, Landroid/media/ImageReader;->ndTexture:Landroid/graphics/SurfaceTexture;
++
++    monitor-exit p0
++    :try_end_44
++    .catchall {:try_start_30 .. :try_end_44} :catchall_67
++
++    invoke-virtual {v2}, Landroid/media/NdImageReaderGl;->close()V
++
++    return-void
++
++    :cond_48
++    :try_start_48
++    iget-object v0, p0, Landroid/media/ImageReader;->ndSurface:Landroid/view/Surface;
++
++    if-eqz v0, :cond_5a
+ 
+     .line 185
+     sget-object v2, Landroid/media/ImageReader;->ND_BY_SURFACE:Ljava/util/Map;
+ 
+     invoke-interface {v2, v0}, Ljava/util/Map;->remove(Ljava/lang/Object;)Ljava/lang/Object;
+-    :try_end_39
+-    .catchall {:try_start_30 .. :try_end_39} :catchall_4f
++    :try_end_51
++    .catchall {:try_start_48 .. :try_end_51} :catchall_67
+ 
+     .line 186
+-    :try_start_39
++    :try_start_51
+     iget-object v0, p0, Landroid/media/ImageReader;->ndSurface:Landroid/view/Surface;
+ 
+     invoke-virtual {v0}, Landroid/view/Surface;->release()V
+-    :try_end_3e
+-    .catchall {:try_start_39 .. :try_end_3e} :catchall_3f
+-
+-    goto :goto_40
+-
+-    :catchall_3f
++    :try_end_56
++    .catchall {:try_start_51 .. :try_end_56} :catchall_57
++
++    goto :goto_58
++
++    :catchall_57
+     move-exception v0
+ 
+     .line 187
+-    :goto_40
+-    :try_start_40
++    :goto_58
++    :try_start_58
+     iput-object v1, p0, Landroid/media/ImageReader;->ndSurface:Landroid/view/Surface;
+ 
+     .line 189
+-    :cond_42
++    :cond_5a
+     iget-object v0, p0, Landroid/media/ImageReader;->ndTexture:Landroid/graphics/SurfaceTexture;
+-    :try_end_44
+-    .catchall {:try_start_40 .. :try_end_44} :catchall_4f
+-
+-    if-eqz v0, :cond_4d
++    :try_end_5c
++    .catchall {:try_start_58 .. :try_end_5c} :catchall_67
++
++    if-eqz v0, :cond_65
+ 
+     .line 190
+-    :try_start_46
++    :try_start_5e
+     invoke-virtual {v0}, Landroid/graphics/SurfaceTexture;->release()V
+-    :try_end_49
+-    .catchall {:try_start_46 .. :try_end_49} :catchall_4a
+-
+-    goto :goto_4b
+-
+-    :catchall_4a
++    :try_end_61
++    .catchall {:try_start_5e .. :try_end_61} :catchall_62
++
++    goto :goto_63
++
++    :catchall_62
+     move-exception v0
+ 
+     .line 191
+-    :goto_4b
+-    :try_start_4b
++    :goto_63
++    :try_start_63
+     iput-object v1, p0, Landroid/media/ImageReader;->ndTexture:Landroid/graphics/SurfaceTexture;
+ 
+     .line 193
+-    :cond_4d
++    :cond_65
+     monitor-exit p0
+ 
+     .line 194
+     return-void
+ 
+     .line 193
+-    :catchall_4f
+-    move-exception v0
+-
+-    monitor-exit p0
+-    :try_end_51
+-    .catchall {:try_start_4b .. :try_end_51} :catchall_4f
++    :catchall_67
++    move-exception v0
++
++    monitor-exit p0
++    :try_end_69
++    .catchall {:try_start_63 .. :try_end_69} :catchall_67
+ 
+     throw v0
+ 
+     .line 179
+-    :catchall_52
+-    move-exception v0
+-
+-    :try_start_53
+-    monitor-exit p0
+-    :try_end_54
+-    .catchall {:try_start_53 .. :try_end_54} :catchall_52
+-
+-    goto :goto_56
+-
+-    :goto_55
++    :catchall_6a
++    move-exception v0
++
++    :try_start_6b
++    monitor-exit p0
++    :try_end_6c
++    .catchall {:try_start_6b .. :try_end_6c} :catchall_6a
++
++    goto :goto_6e
++
++    :goto_6d
+     throw v0
+ 
+-    :goto_56
+-    goto :goto_55
++    :goto_6e
++    goto :goto_6d
+ .end method
+ 
+ .method public getHeight()I
+@@ -522,7 +553,7 @@
+ .end method
+ 
+ .method public getSurface()Landroid/view/Surface;
+-    .registers 4
++    .registers 5
+ 
+     .line 72
+     monitor-enter p0
+@@ -531,9 +562,51 @@
+     :try_start_1
+     iget-object v0, p0, Landroid/media/ImageReader;->ndSurface:Landroid/view/Surface;
+ 
+-    if-nez v0, :cond_22
++    if-nez v0, :cond_49
++
++    iget v0, p0, Landroid/media/ImageReader;->ndFormat:I
++
++    const/4 v1, 0x1
++
++    if-eq v0, v1, :cond_d
++
++    const/4 v1, 0x2
++
++    if-ne v0, v1, :cond_2c
++
++    :cond_d
++    new-instance v0, Landroid/media/NdImageReaderGl;
++
++    iget v1, p0, Landroid/media/ImageReader;->ndWidth:I
++
++    iget v2, p0, Landroid/media/ImageReader;->ndHeight:I
++
++    iget v3, p0, Landroid/media/ImageReader;->ndFormat:I
++
++    invoke-direct {v0, p0, v1, v2, v3}, Landroid/media/NdImageReaderGl;-><init>(Landroid/media/ImageReader;III)V
++
++    invoke-virtual {v0}, Landroid/media/NdImageReaderGl;->start()Landroid/view/Surface;
++
++    move-result-object v1
++
++    if-eqz v1, :cond_2c
++
++    iput-object v0, p0, Landroid/media/ImageReader;->ndGl:Landroid/media/NdImageReaderGl;
++
++    iget-object v0, v0, Landroid/media/NdImageReaderGl;->st:Landroid/graphics/SurfaceTexture;
++
++    iput-object v0, p0, Landroid/media/ImageReader;->ndTexture:Landroid/graphics/SurfaceTexture;
++
++    iput-object v1, p0, Landroid/media/ImageReader;->ndSurface:Landroid/view/Surface;
++
++    sget-object v0, Landroid/media/ImageReader;->ND_BY_SURFACE:Ljava/util/Map;
++
++    invoke-interface {v0, v1, p0}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
++
++    goto :goto_49
+ 
+     .line 76
++    :cond_2c
+     new-instance v0, Landroid/graphics/SurfaceTexture;
+ 
+     const/4 v1, 0x0
+@@ -564,7 +637,8 @@
+     invoke-interface {v1, v0, p0}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+ 
+     .line 81
+-    :cond_22
++    :cond_49
++    :goto_49
+     iget-object v0, p0, Landroid/media/ImageReader;->ndSurface:Landroid/view/Surface;
+ 
+     monitor-exit p0
+@@ -572,12 +646,12 @@
+     return-object v0
+ 
+     .line 82
+-    :catchall_26
+-    move-exception v0
+-
+-    monitor-exit p0
+-    :try_end_28
+-    .catchall {:try_start_1 .. :try_end_28} :catchall_26
++    :catchall_4d
++    move-exception v0
++
++    monitor-exit p0
++    :try_end_4f
++    .catchall {:try_start_1 .. :try_end_4f} :catchall_4d
+ 
+     throw v0
+ .end method
+@@ -805,6 +879,38 @@
+     return-void
+ .end method
+ 
++.method public ndHasListener()Z
++    .registers 2
++
++    monitor-enter p0
++
++    :try_start_1
++    iget-object v0, p0, Landroid/media/ImageReader;->ndListener:Landroid/media/ImageReader$OnImageAvailableListener;
++
++    if-eqz v0, :cond_7
++
++    const/4 v0, 0x1
++
++    goto :goto_8
++
++    :cond_7
++    const/4 v0, 0x0
++
++    :goto_8
++    monitor-exit p0
++
++    return v0
++
++    :catchall_a
++    move-exception v0
++
++    monitor-exit p0
++    :try_end_c
++    .catchall {:try_start_1 .. :try_end_c} :catchall_a
++
++    throw v0
++.end method
++
+ .method public ndIsClosed()Z
+     .registers 2
+ 
