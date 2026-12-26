@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Deploy patched Android 6 runtime (bb10-newdroid, OS 10.3.3.3216) to a rooted
+# Deploy merged Android 6 runtime (v13, bb10-newdroid, OS 10.3.3.3216) to a rooted
 # BlackBerry 10 device over root SSH using only cat + tar + sh (no scp/rsync/gzip
 # required on the QNX device).
 
 usage() {
     cat <<'EOF'
 Usage:
-  ./deploy.sh <BB10_IP> [SSH_KEY] [--skip-webview]
+  ./deploy.sh <BB10_IP> [SSH_KEY] [--skip-webview] [--skip-reaper] [--skip-vmopts]
 
 Examples:
   ./deploy.sh 192.168.0.199
@@ -17,6 +17,8 @@ Examples:
 
 Options:
   --skip-webview   Skip uploading webview.tar.gz (if already installed with matching SUMS)
+  --skip-reaper    Skip installing/starting the idle sub-process reclaimer addon
+  --skip-vmopts    Skip installing vmopts.local Dalvik heap headroom tuning
 EOF
     exit 1
 }
@@ -26,11 +28,15 @@ EOF
 BB10_IP=""
 SSH_KEY=""
 SKIP_WEBVIEW=0
+SKIP_REAPER=0
+SKIP_VMOPTS=0
 
 for arg in "$@"; do
     case "$arg" in
         -h|--help) usage ;;
         --skip-webview) SKIP_WEBVIEW=1 ;;
+        --skip-reaper)  SKIP_REAPER=1 ;;
+        --skip-vmopts)  SKIP_VMOPTS=1 ;;
         *)
             if [ -z "$BB10_IP" ]; then
                 BB10_IP="$arg"
@@ -56,6 +62,14 @@ if [ "$SKIP_WEBVIEW" -eq 0 ] && [ ! -f "$RT_DIR/webview.tar.gz" ]; then
     echo "ERROR: Missing $RT_DIR/webview.tar.gz (or pass --skip-webview)" >&2
     exit 1
 fi
+if [ "$SKIP_REAPER" -eq 0 ] && [ ! -f "$RT_DIR/subproc-reaper.sh" ]; then
+    echo "ERROR: Missing $RT_DIR/subproc-reaper.sh (or pass --skip-reaper)" >&2
+    exit 1
+fi
+if [ "$SKIP_VMOPTS" -eq 0 ] && [ ! -f "$RT_DIR/vmopts.local" ]; then
+    echo "ERROR: Missing $RT_DIR/vmopts.local (or pass --skip-vmopts)" >&2
+    exit 1
+fi
 
 SSH_OPTS=(
     -C
@@ -76,6 +90,7 @@ REMOTE_PKG="/accounts/1000/shared/misc/apk/var/lib/newdroid"
 REMOTE_STATE="/accounts/1000/shared/misc/apk/var/lib/newdroid-state"
 REMOTE_BIN="/accounts/1000/shared/misc/apk/usr/bin"
 REMOTE_BAK="/accounts/devuser/rootdata"
+REMOTE_REAPER="/var/addons/nd-subproc-reaper/init"
 
 rsh() {
     ssh "${SSH_OPTS[@]}" "root@${BB10_IP}" "$@"
@@ -97,7 +112,7 @@ upload_file() {
             exit 1
         fi
         chmod $mode '$remote_path.new'
-        mv '$remote_path.new' '$remote_path'
+        mv -f '$remote_path.new' '$remote_path'
         echo \"    ok (\$1 \$2)\"
     "
 }
@@ -137,6 +152,17 @@ if rsh "[ -d '$REMOTE_BIN' ]"; then
     upload_file "$RT_DIR/newdroid" "$REMOTE_BIN/newdroid" 755
 fi
 
+# Install Dalvik heap headroom tuning if not already customized
+if [ "$SKIP_VMOPTS" -eq 0 ]; then
+    if rsh "[ -f '$REMOTE_BAK/vmopts.local' ]"; then
+        echo "==> Keeping existing $REMOTE_BAK/vmopts.local"
+    else
+        upload_file "$RT_DIR/vmopts.local" "$REMOTE_BAK/vmopts.local" 644
+    fi
+else
+    echo "==> Skipping vmopts.local (--skip-vmopts)"
+fi
+
 # Upload Chromium WebView payload (decompressed locally so QNX only needs tar)
 if [ "$SKIP_WEBVIEW" -eq 0 ]; then
     LOCAL_WVSUMS=""
@@ -162,6 +188,16 @@ else
     echo "==> Skipping webview (--skip-webview)"
 fi
 
+# Install and start idle sub-process reclaimer addon
+if [ "$SKIP_REAPER" -eq 0 ]; then
+    rsh "mkdir -p '$REMOTE_REAPER'"
+    upload_file "$RT_DIR/subproc-reaper.sh" "$REMOTE_REAPER/start.sh" 755
+    rsh "/proc/boot/pathtrust '!$REMOTE_REAPER/start.sh' >/dev/null 2>&1 || true; /bin/sh '$REMOTE_REAPER/start.sh'"
+    echo "    nd-subproc-reaper started"
+else
+    echo "==> Skipping nd-subproc-reaper (--skip-reaper)"
+fi
+
 echo "==> Enabling Android 6 runtime and running newdroid-overlay.sh install ..."
 rsh "
     mkdir -p '$REMOTE_STATE'
@@ -175,8 +211,12 @@ rsh "
     sh '$REMOTE_PKG/newdroid-overlay.sh' status
     echo '--- sysctl ---'
     sysctl net.inet6.ip6.v6only 2>/dev/null || true
+    echo '--- libdexinj cksum ---'
+    cksum /system/lib/libdexinj.so /system/native/lib/libdexinj.so 2>/dev/null || true
     echo '--- dexinject ---'
     grep 'dex-inject done' /tmp/dexinject.log 2>/dev/null | tail -n 3 || true
+    echo '--- reaper ---'
+    [ -f /tmp/nd-subproc-reaper.pid ] && echo \"nd-subproc-reaper pid=\$(cat /tmp/nd-subproc-reaper.pid)\" || true
 "
 
 echo "==> Done."

@@ -1,48 +1,53 @@
 # Android 6 runtime for BlackBerry 10
 
-Patched Android 6.0 (API 23) runtime overlay for **rooted BlackBerry 10 OS `10.3.3.3216`**, built on top of `bb10-newdroid` (`r350`) with additional compatibility fixes for VoIP voice/video calls, front/rear camera orientation, and dual-stack networking. Contains only patched Android 6 runtime files; no third-party app files are included or modified.
+Merged, patched Android 6.0 (API 23) runtime package (`v13`) for **rooted BlackBerry 10 OS `10.3.3.3216`**, built on top of `bb10-newdroid` (`r350`). Combines all runtime fixes into a single portable package for easy installation on other BB10 devices. Contains only patched Android 6 runtime files; no third-party app files are included or modified.
+
+> **Note**: This git commit pushes source code, patches, and scripts only — `patches/native/patch_libdexinj_v42.py` reproduces `libdexinj.so` `v4.2` (`cksum 2224307546 479232`) byte-for-byte, and `runtime/payload.zip` in git was not updated with binary blobs.
 
 > **Credits**
 > - Root on BlackBerry 10: **AutoRoot** by Oleksandr ([bb10.root.sx](https://bb10.root.sx/))
 > - Android 6 runtime (`bb10-newdroid`): **Rubus** ([rubus.whytofly.de](https://rubus.whytofly.de/))
 
+## What's Included in `v13`
+
+- **All `v12` fixes**:
+  - `libdvm.so` native thread auto-detach (`dvm-detach.bytes`)
+  - `libdexinj.so` QNX `_fork` vs `dlopen` AB-BA deadlock fix
+  - GCC `emutls_lock` static initializer fix (`c.so`, `cx.so`, `libzz.so`)
+  - Dual-stack IPv4/IPv6 sockets (`net.inet6.ip6.v6only=0`)
+  - `core.jar` API 23 `DexPathList` / `JarURLConnectionImpl` + opt-in direct `ByteBuffer` pool
+  - `framework.jar` / `services.jar` API 21–23 compatibility additions + camera orientation & software encoder fallback
+  - `framework-newdroid23-full.jar`: GLES2/EGL14 `ImageReader` readback consumer (`NdImageReaderGl`)
+  - `lib/hw/camera.default.so` square-screen quirk opt-out
+- **New in `v13`**:
+  - `libdexinj.so` **`v4.2`** (`cksum 2224307546 479232`):
+    - `DT_NEEDED` BFS fallback in `libandroidloader.so` `linker_dlsym`
+    - `_msize` -> QNX `libc.so.3` `_msize` bridge (fixes V8 allocator crashes)
+    - `getrlimit64` infinity normalization (`0xFFFFFFFFFFFFFFFD` -> `~0ull`, fixes libuv/Node `-4096-byte stack` aborts)
+    - `__open` / `__openat` Linux open-flag sanitization (`0x000fffc3`, maps `__O_SYNC` -> `O_DSYNC`, fixes `EINVAL` on media/file opens in `libchost.so`)
+  - `newdroid-overlay.sh`: event-driven `gidwatch` LCD-sleep optimization (zero polling when the display is off)
+  - `vmopts.local`: tighter Dalvik free-heap headroom (`HeapMinFree=2m`, `HeapMaxFree=16m`, `HeapTargetUtilization=0.75`)
+  - `subproc-reaper.sh`: event-driven idle sub-process reclaimer daemon (blocks on QNX PPS with 0% standby CPU; prevents multi-process apps from hitting BB10's 200 MB severe memory killer)
+
 ## Source Code & Patches (Review / Upstream Merge)
 
-Full source code, unified diffs against upstream `bb10-newdroid` (`r350` / `IMGVER=34`), and reproducible native patch scripts are included for review:
-
-- [`PATCHES.md`](PATCHES.md) — maintainer review guide separating **general Android 6 runtime fixes** (recommended for upstream) from **device-/app-specific workarounds** (optional)
-- [`src/`](src/) — new runtime class source (`NdImageReaderGl.java` and exact compiled `NdImageReaderGl.smali`)
+- [`PATCHES.md`](PATCHES.md) — maintainer review guide separating general runtime fixes (Section A) from device-/app-specific workarounds (Section B)
+- [`src/`](src/) — `NdImageReaderGl.java` and exact compiled `NdImageReaderGl.smali`
 - [`patches/overlay/newdroid-overlay.sh.patch`](patches/overlay/newdroid-overlay.sh.patch) — unified diff for `newdroid-overlay.sh`
-- [`patches/smali/`](patches/smali/) — unified smali diffs for `core.jar`, `framework.jar`, `services.jar`, `framework-newdroid23-full.jar` (`ImageReader.smali`), and `newdroid23-classes-stable.txt`
-- [`patches/native/`](patches/native/) — reproducible `libdexinj.so` ARM Thumb patcher (`patch_libdexinj.py`), `libdvm.so` thread auto-detach patch (`dvm-detach.bytes` + `dvm-detach.md`), and `emutls_lock` fix (`emutls-lock.md`)
+- [`patches/smali/`](patches/smali/) — unified smali diffs for `core.jar`, `framework.jar`, `services.jar`, `framework-newdroid23-full.jar`, and `newdroid23-classes-stable.txt`
+- [`patches/native/`](patches/native/) — reproducible `libdexinj.so` patchers (`patch_libdexinj.py` + `patch_libdexinj_v42.py`), `dvm-detach.bytes`, and `emutls-lock.md`
 
 ## Requirements
 
 - Rooted BlackBerry 10 phone running **OS `10.3.3.3216`**
-- Root SSH access enabled
+- Root SSH access enabled (or copy the unpacked package directly onto the phone)
 - At least ~280 MB free storage on `/accounts`
 
-## What's in `runtime/`
-
-- `payload.zip` — patched `bb10-newdroid` runtime payload (`v12`):
-  - `core.jar`: thread-scoped, one-shot `ByteBuffer.allocateDirect` reuse pool (`ndEnterPool` / `ndExitPool`, disabled by default, no `<clinit>`) to eliminate per-frame Dalvik `GC_FOR_ALLOC` freezes during video calls
-  - `framework.jar`:
-    - `android.hardware.Camera`: front/rear camera orientation handling for VoIP video calls
-    - `android.media.MediaCodec`: software video-encode compatibility path so front and rear cameras reliably route through `NdImageReaderGl` after reboots
-  - `framework-newdroid23-full.jar` (Layer 1):
-    - `android.media.ImageReader` + `android.media.NdImageReaderGl`: GLES2/EGL14 Pbuffer readback consumer with buffer pooling, 60 ms pacing, `latchedVoipMode` (prevents stale `Camera.release()` from resetting orientation during mic/speaker toggles), and `uvBuf180` applied only to the front camera (`mode == 2`)
-- `newdroid-overlay.sh` — patched overlay script (disables legacy square-only camera quirk and sets `net.inet6.ip6.v6only=0` for dual-stack IPv4/IPv6 VoIP calls)
-- `webview.tar.gz` — bundled Chromium WebView payload (`nd-cwebview`)
-- `OSVERSION`, `newdroid`, `newdroid-fixdata.sh`, `newdroid-sud.sh` — runtime control files
-- `CKSUMS.txt` — POSIX `cksum` checksums for every file in `runtime/`
-
-## Quick Deploy (`deploy.sh`)
-
-Deploy to another rooted BB10 device over root SSH (uses only `cat` + `tar` + `sh` on the phone — no `scp`, `rsync`, or on-device `gzip` needed):
+## Quick Deploy from a Computer (`deploy.sh`)
 
 ```sh
-git clone https://github.com/PP002/Android-6-runtime-for-Blackberry-10.git
-cd Android-6-runtime-for-Blackberry-10
+tar xzf bb10-android6-runtime-v13-merged.tar.gz
+cd bb10-android6-runtime-v13
 chmod +x deploy.sh
 
 # With SSH key
@@ -51,47 +56,33 @@ chmod +x deploy.sh
 # Or with password prompt
 ./deploy.sh <BB10_IP>
 
-# Skip WebView if the target already has the matching webview/SUMS
-./deploy.sh <BB10_IP> /path/to/your_ssh_key --skip-webview
+# Optional flags
+./deploy.sh <BB10_IP> /path/to/your_ssh_key --skip-webview --skip-reaper --skip-vmopts
 ```
 
 The script automatically:
 1. Backs up any existing `payload.zip` and `newdroid-overlay.sh` to `/accounts/devuser/rootdata/*.orig.bak`
 2. Streams every file with `cat | ssh` and verifies `cksum` before atomic `mv`
-3. Streams and unpacks `webview.tar.gz` (decompressed on your computer into QNX `tar xf -`) unless skipped or already matching
-4. Marks the runtime enabled and runs `sh /accounts/1000/shared/misc/apk/var/lib/newdroid/newdroid-overlay.sh install`
-5. Prints status, `net.inet6.ip6.v6only`, and `/tmp/dexinject.log` verification
+3. Installs `vmopts.local` (preserving any existing local customization)
+4. Streams and unpacks `webview.tar.gz` (decompressed locally into QNX `tar xf -`) unless skipped or already matching
+5. Installs, `pathtrust`s, and starts `/var/addons/nd-subproc-reaper/init/start.sh`
+6. Marks the runtime enabled and runs `newdroid-overlay.sh install`
+7. Prints status, `net.inet6.ip6.v6only`, `libdexinj.so` checksum, and reclaimer PID
 
-## Manual `cat` + `sh` Deployment (via root SSH)
+## On-Device Install (`install-on-device.sh`)
 
-If you prefer running the commands directly:
+If you copy `bb10-android6-runtime-v13-merged.tar.gz` directly onto a rooted BB10 device, unpack it and run as root:
 
 ```sh
-SSH_OPTS="-C -o KexAlgorithms=+diffie-hellman-group14-sha1 -o Ciphers=aes128-ctr -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedKeyTypes=+ssh-rsa -o MACs=+hmac-sha1,hmac-md5"
-IP=<BB10_IP>
-KEY="-i /path/to/your_ssh_key -o IdentitiesOnly=yes"
-PKG=/accounts/1000/shared/misc/apk/var/lib/newdroid
-
-ssh $SSH_OPTS $KEY root@$IP "mkdir -p $PKG /accounts/1000/shared/misc/apk/var/lib/newdroid-state"
-
-for f in OSVERSION newdroid newdroid-fixdata.sh newdroid-sud.sh newdroid-overlay.sh payload.zip; do
-  cat "runtime/$f" | ssh $SSH_OPTS $KEY root@$IP "cat > $PKG/$f.new && mv $PKG/$f.new $PKG/$f"
-done
-
-ssh $SSH_OPTS $KEY root@$IP "chmod 755 $PKG/newdroid $PKG/newdroid-fixdata.sh $PKG/newdroid-sud.sh $PKG/newdroid-overlay.sh"
-
-# Stream WebView (decompress locally so QNX only needs tar)
-gzip -dc runtime/webview.tar.gz | ssh $SSH_OPTS $KEY root@$IP "cd $PKG && tar xf -"
-
-# Enable and install (rebuilds image & dexopts apps, ~3-5 minutes)
-ssh $SSH_OPTS $KEY root@$IP ": > /accounts/1000/shared/misc/apk/var/lib/newdroid-state/enabled && sh $PKG/newdroid-overlay.sh install"
-
-# Verify
-ssh $SSH_OPTS $KEY root@$IP "sh $PKG/newdroid-overlay.sh status && sysctl net.inet6.ip6.v6only && grep 'dex-inject done' /tmp/dexinject.log"
+cd bb10-android6-runtime-v13
+sh install-on-device.sh
 ```
+
+Supports the same `--skip-webview`, `--skip-reaper`, and `--skip-vmopts` options.
 
 ## Notes
 
 - After a reboot, wait for the **"Android 6 runtime: Ready"** notification (plus ~15–30 seconds) before opening heavy Android apps.
+- Override the idle sub-process suffix monitored by `nd-subproc-reaper` by writing a single line to `/accounts/devuser/rootdata/nd-reaper.conf` (default: `:appbrand`).
 - Tested on **BlackBerry Passport** (`10.3.3.3216`). Other BB10 models (`Q5`, `Q10`, `Classic`, `Z10`, `Z30`, `Leap`) are untested with these runtime patches.
 - Keep your device backed up before modifying system runtime overlays.

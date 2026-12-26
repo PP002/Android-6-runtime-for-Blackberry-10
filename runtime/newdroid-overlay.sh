@@ -603,6 +603,27 @@ core_revive() {
 # without one -- measured: a half-installed APK made every later Player start sit at 16 services. On
 # a device where ppsnetd is not running, nothing else ever answers. One instance; a request costs one
 # activator run, the idle loop costs a directory glob every 5 s.
+gw_lcd_on() {
+    case "$(cat /pps/services/backlight/display0/state 2>/dev/null)" in
+        *"CurrentBrightness:n:0.000"*) return 1 ;;
+        *"CurrentBrightness:n:"*) return 0 ;;
+    esac
+    return 0
+}
+gw_wait_lcd_on() {
+    _dp=/pps/services/backlight/display0/state
+    if [ -e "$_dp" ] && exec 7< "$_dp?wait" 2>/dev/null; then
+        while IFS= read -r _gl <&7; do
+            case "$_gl" in
+                *"CurrentBrightness:n:0.000"*) ;;
+                *"CurrentBrightness:n:"*) break ;;
+            esac
+        done
+        exec 7<&-
+    else
+        sleep 300
+    fi
+}
 gidwatch() {
     P=$RD/nd-gidwatch.pid
     # A live pid is not proof: QNX hands out similar pids every boot, so a pid file left from the
@@ -632,6 +653,10 @@ gidwatch() {
     cw_ss=; cw_in=; cw_lost=; cw_lt=; cw_ld=; cw_z=; cw_n=0; cw_up=0
     mw_p=; mw_e=0; mw_t0=0; mw_why=
     while [ -d $PKG ]; do
+        if ! gw_lcd_on; then
+            gw_wait_lcd_on
+            continue
+        fi
         corewatch
         mediawatch      # b537
         unanswered

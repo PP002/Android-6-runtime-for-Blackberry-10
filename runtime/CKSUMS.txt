@@ -2,6 +2,8 @@
 515565383 23900 newdroid
 3422233483 2429 newdroid-fixdata.sh
 2734814372 3761 newdroid-sud.sh
-1346841881 221086 newdroid-overlay.sh
+1563778657 221760 newdroid-overlay.sh
 2313965880 34845597 payload.zip
 3103438372 45087372 webview.tar.gz
+1339510917 70 vmopts.local
+1480685743 6131 subproc-reaper.sh

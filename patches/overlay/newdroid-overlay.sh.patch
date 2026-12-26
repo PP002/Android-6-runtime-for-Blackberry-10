@@ -25,7 +25,46 @@
  export PYTHONHOME=/usr
  
  ck()  { cksum < "$1" 2>/dev/null | { read a b c; echo "$a $b"; }; }
-@@ -1395,8 +1402,20 @@
+@@ -596,6 +603,27 @@
+ # without one -- measured: a half-installed APK made every later Player start sit at 16 services. On
+ # a device where ppsnetd is not running, nothing else ever answers. One instance; a request costs one
+ # activator run, the idle loop costs a directory glob every 5 s.
++gw_lcd_on() {
++    case "$(cat /pps/services/backlight/display0/state 2>/dev/null)" in
++        *"CurrentBrightness:n:0.000"*) return 1 ;;
++        *"CurrentBrightness:n:"*) return 0 ;;
++    esac
++    return 0
++}
++gw_wait_lcd_on() {
++    _dp=/pps/services/backlight/display0/state
++    if [ -e "$_dp" ] && exec 7< "$_dp?wait" 2>/dev/null; then
++        while IFS= read -r _gl <&7; do
++            case "$_gl" in
++                *"CurrentBrightness:n:0.000"*) ;;
++                *"CurrentBrightness:n:"*) break ;;
++            esac
++        done
++        exec 7<&-
++    else
++        sleep 300
++    fi
++}
+ gidwatch() {
+     P=$RD/nd-gidwatch.pid
+     # A live pid is not proof: QNX hands out similar pids every boot, so a pid file left from the
+@@ -625,6 +653,10 @@
+     cw_ss=; cw_in=; cw_lost=; cw_lt=; cw_ld=; cw_z=; cw_n=0; cw_up=0
+     mw_p=; mw_e=0; mw_t0=0; mw_why=
+     while [ -d $PKG ]; do
++        if ! gw_lcd_on; then
++            gw_wait_lcd_on
++            continue
++        fi
+         corewatch
+         mediawatch      # b537
+         unanswered
+@@ -1395,8 +1427,20 @@
      if [ "$(ck $SYS/lib/libdvm.so)" = "$STOCK_DVM" ] && [ -f $S/bin/dvm-ppfinal.bytes ] && [ ! -f $RD/nd-stock-dvm ]; then
          cat $SYS/lib/libdvm.so > $MNT/lib/libdvm.so
          dd if=$S/bin/dvm-ppfinal.bytes of=$MNT/lib/libdvm.so bs=1 seek=$DVM_OFF conv=notrunc >/dev/null 2>&1
@@ -46,7 +85,7 @@
      if [ -f $S/ssl/libcrypto.so ] && [ -f $S/ssl/libssl.so ] && [ ! -f $RD/nd-stock-ssl ] \
         && [ "$(ck $SYS/lib/libcrypto.so)" = "$STOCK_CRYPTO" ] && [ "$(ck $SYS/lib/libssl.so)" = "$STOCK_SSL" ]; then
          cat $S/ssl/libcrypto.so > $MNT/lib/libcrypto.so; cat $S/ssl/libssl.so > $MNT/lib/libssl.so
-@@ -1654,7 +1673,7 @@
+@@ -1654,7 +1698,7 @@
      for f in $(ls $SYS/etc/security/cacerts 2>/dev/null); do [ -e $CDST/$f ] || mkdir $CDST/$f; done
      chown -R apps:10011 $MNT; chmod 755 $MNT $MNT/framework $MNT/app $MNT/bin $MNT/lib $MNT/native $MNT/native/lib
      chmod 644 $MNT/framework/* $MNT/app/* $CDST/*; chmod 640 $MNT/build.cfg; chmod 755 $MNT/etc $MNT/etc/security $CDST
@@ -55,7 +94,7 @@
      AP=$(ck $MNT/bin/app_process)
      umount $MNT; loop_down ndovp
      [ "$AP" = "$SWAPPED_AP" ] || { rm -f "$IMG"; die "built injector binary is $AP, expected $SWAPPED_AP -- image discarded"; }
-@@ -1741,6 +1760,7 @@
+@@ -1741,6 +1785,7 @@
      [ "$(ck $SYS/lib/libbinder.so)" = "$PATCHED_BND" ] && echo lib/libbinder.so
      [ "$(ck $SYS/lib/libstagefright.so)" = "$PATCHED_SF" ] && echo lib/libstagefright.so
      [ "$(ck $SYS/lib/libdvm.so)" = "$PATCHED_DVM" ] && echo lib/libdvm.so
@@ -63,7 +102,7 @@
      [ "$(ck $SYS/lib/libcrypto.so)" = "$NEW_CRYPTO" ] && [ "$(ck $SYS/lib/libssl.so)" = "$NEW_SSL" ] && { echo lib/libcrypto.so; echo lib/libssl.so; }
      for l in $NLIBS; do [ -f $SYS/native/lib/$l ] && echo native/lib/$l; done
      # the Chromium WebView's pre-built twins (the raw lib/<name>.so are hard links to them: same inode)
-@@ -1811,6 +1831,7 @@
+@@ -1811,6 +1856,7 @@
      preflight
      rm -f $READY
      storage_link
@@ -71,7 +110,7 @@
      ph "arm: stopping the stock core (procs $(cnt))"
      say "stopping the stock Android runtime..."
      core_stop || say "WARNING: the stock core did not fully stop"
-@@ -2560,7 +2581,26 @@
+@@ -2560,7 +2606,26 @@
  }
  
  # Mark this boot's runtime ready and install what Android app packages queued while it was not.

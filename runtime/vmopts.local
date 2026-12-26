@@ -1,0 +1,3 @@
+-XX:HeapMinFree=2m
+-XX:HeapMaxFree=16m
+-XX:HeapTargetUtilization=0.75
