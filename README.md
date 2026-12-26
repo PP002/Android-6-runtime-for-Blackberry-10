@@ -46,8 +46,8 @@ Merged, patched Android 6.0 (API 23) runtime package (`v13`) for **rooted BlackB
 ## Quick Deploy from a Computer (`deploy.sh`)
 
 ```sh
-tar xzf bb10-android6-runtime-v13-merged.tar.gz
-cd bb10-android6-runtime-v13
+git clone https://github.com/PP002/Android-6-runtime-for-Blackberry-10.git
+cd Android-6-runtime-for-Blackberry-10
 chmod +x deploy.sh
 
 # With SSH key
@@ -69,16 +69,6 @@ The script automatically:
 6. Marks the runtime enabled and runs `newdroid-overlay.sh install`
 7. Prints status, `net.inet6.ip6.v6only`, `libdexinj.so` checksum, and reclaimer PID
 
-## On-Device Install (`install-on-device.sh`)
-
-If you copy `bb10-android6-runtime-v13-merged.tar.gz` directly onto a rooted BB10 device, unpack it and run as root:
-
-```sh
-cd bb10-android6-runtime-v13
-sh install-on-device.sh
-```
-
-Supports the same `--skip-webview`, `--skip-reaper`, and `--skip-vmopts` options.
 
 ## Notes
 
