@@ -34,6 +34,7 @@ Merged, patched Android 6.0 (API 23) runtime package (`v13`) for **rooted BlackB
   - `services.jar` (`WindowManagerService`): default window/transition/animator scales lowered from `1.0f` to `0.5f` (still overridden by `Settings.Global`)
   - `services.jar` (`LocalDisplayAdapter`): honors `ro.sf.lcd_density` (`120..640`) and defaults to `400 dpi` on `>= 1440×1440` screens (customizable via `/accounts/devuser/rootdata/nd-density`, opt-out via `nd-stock-density`)
   - `framework.jar` (`Resources`): returns `1px` floor for `status_bar_height` (`0x0105000c`) to application UIDs (`>= 10000`) while keeping `0` for system processes
+  - `framework-newdroid23-full.jar` (`TransitionInflater`): handles `android.R.transition.*` (`0x010fXXXX`) IDs programmatically so they do not collide with stock Android 4.3 `res/xml/*` resources (fixing `Unknown scene name: words` crashes when inflating `android.R.transition.fade` etc.)
   - `newdroid-overlay.sh` (`IMGVER=38`): RAM-aware `ro.hwui.*` caches (3 GB vs 2 GB profiles), `ro.sf.lcd_density`, and `vmopts.local` regex allowing `+` and `,`
 
 ## Source Code & Patches (Review / Upstream Merge)

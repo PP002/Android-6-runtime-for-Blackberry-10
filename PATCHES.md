@@ -128,6 +128,11 @@ To make upstream review easier, changes are grouped into:
 - **Files**: `src/java/android/media/NdImageReaderGl.java`, `src/smali/android/media/NdImageReaderGl.smali`, `patches/smali/framework-newdroid23-full.jar.patch`, `patches/smali/newdroid23-classes-stable.txt.patch`, `patches/smali/core.jar.patch`
 - **What it fixes**: Provides a GLES2/EGL14 Pbuffer readback consumer for `ImageReader` (`RGBA_8888`/`RGBX_8888`) with buffer pooling and 60 ms pacing, plus opt-in thread-scoped `ByteBuffer.allocateDirect` reuse (`ndEnterPool` / `ndExitPool`, disabled by default).
 
+### 11. `TransitionInflater` Programmatic `android.R.transition.*` Mapping (`framework-newdroid23-full.jar`)
+- **File**: `patches/smali/framework-newdroid23-full.jar.patch` (`android/transition/TransitionInflater.smali`)
+- **What it fixes**: Stock Android 4.3 `framework-res.apk` has no `transition` resource type, so resource IDs `0x010f0000..0x010f0007` (`android.R.transition.*`) collide with `res/xml/*` (e.g., `0x010f0002` resolves to `res/xml/autotext.xml`, throwing `RuntimeException: Unknown scene name: words`).
+- **How**: Adds `ndInflateSystemTransition(I)` called at the start of `TransitionInflater.inflateTransition(I)` to return programmatic `TransitionSet` (`no_transition`, `move`), `Fade`, `Explode`, `Slide` (`BOTTOM`/`TOP`/`RIGHT`/`LEFT`), or `AutoTransition` instances for `0x010fXXXX` IDs, while leaving app-local `0x7fXXXXXX` XML transitions untouched.
+
 ---
 
 ## Section B — App-Specific / Device-Specific Workarounds (Optional Upstream)

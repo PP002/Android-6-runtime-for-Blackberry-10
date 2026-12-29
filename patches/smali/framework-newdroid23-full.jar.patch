@@ -316,3 +316,149 @@
  .method public ndIsClosed()Z
      .registers 2
  
+--- a/android/transition/TransitionInflater.smali
++++ b/android/transition/TransitionInflater.smali
+@@ -1361,9 +1361,143 @@
+ 
+ 
+ # virtual methods
++.method private static ndInflateSystemTransition(I)Landroid/transition/Transition;
++    .registers 3
++
++    const/high16 v0, -0x10000
++
++    and-int/2addr v0, p0
++
++    const/high16 v1, 0x10f0000
++
++    if-eq v0, v1, :cond_9
++
++    const/4 v0, 0x0
++
++    return-object v0
++
++    :cond_9
++    packed-switch p0, :pswitch_data_4c
++
++    new-instance v0, Landroid/transition/AutoTransition;
++
++    invoke-direct {v0}, Landroid/transition/AutoTransition;-><init>()V
++
++    return-object v0
++
++    :pswitch_12
++    new-instance v0, Landroid/transition/TransitionSet;
++
++    invoke-direct {v0}, Landroid/transition/TransitionSet;-><init>()V
++
++    return-object v0
++
++    :pswitch_18
++    new-instance v0, Landroid/transition/TransitionSet;
++
++    invoke-direct {v0}, Landroid/transition/TransitionSet;-><init>()V
++
++    new-instance v1, Landroid/transition/ChangeBounds;
++
++    invoke-direct {v1}, Landroid/transition/ChangeBounds;-><init>()V
++
++    invoke-virtual {v0, v1}, Landroid/transition/TransitionSet;->addTransition(Landroid/transition/Transition;)Landroid/transition/TransitionSet;
++
++    new-instance v1, Landroid/transition/ChangeTransform;
++
++    invoke-direct {v1}, Landroid/transition/ChangeTransform;-><init>()V
++
++    invoke-virtual {v0, v1}, Landroid/transition/TransitionSet;->addTransition(Landroid/transition/Transition;)Landroid/transition/TransitionSet;
++
++    new-instance v1, Landroid/transition/ChangeClipBounds;
++
++    invoke-direct {v1}, Landroid/transition/ChangeClipBounds;-><init>()V
++
++    invoke-virtual {v0, v1}, Landroid/transition/TransitionSet;->addTransition(Landroid/transition/Transition;)Landroid/transition/TransitionSet;
++
++    new-instance v1, Landroid/transition/ChangeImageTransform;
++
++    invoke-direct {v1}, Landroid/transition/ChangeImageTransform;-><init>()V
++
++    invoke-virtual {v0, v1}, Landroid/transition/TransitionSet;->addTransition(Landroid/transition/Transition;)Landroid/transition/TransitionSet;
++
++    return-object v0
++
++    :pswitch_3b
++    new-instance v0, Landroid/transition/Fade;
++
++    invoke-direct {v0}, Landroid/transition/Fade;-><init>()V
++
++    return-object v0
++
++    :pswitch_41
++    new-instance v0, Landroid/transition/Explode;
++
++    invoke-direct {v0}, Landroid/transition/Explode;-><init>()V
++
++    return-object v0
++
++    :pswitch_47
++    new-instance v0, Landroid/transition/Slide;
++
++    const/16 v1, 0x50
++
++    invoke-direct {v0, v1}, Landroid/transition/Slide;-><init>(I)V
++
++    return-object v0
++
++    :pswitch_4f
++    new-instance v0, Landroid/transition/Slide;
++
++    const/16 v1, 0x30
++
++    invoke-direct {v0, v1}, Landroid/transition/Slide;-><init>(I)V
++
++    return-object v0
++
++    :pswitch_57
++    new-instance v0, Landroid/transition/Slide;
++
++    const/4 v1, 0x5
++
++    invoke-direct {v0, v1}, Landroid/transition/Slide;-><init>(I)V
++
++    return-object v0
++
++    :pswitch_5e
++    new-instance v0, Landroid/transition/Slide;
++
++    const/4 v1, 0x3
++
++    invoke-direct {v0, v1}, Landroid/transition/Slide;-><init>(I)V
++
++    return-object v0
++
++    :pswitch_data_4c
++    .packed-switch 0x10f0000
++        :pswitch_12
++        :pswitch_18
++        :pswitch_3b
++        :pswitch_41
++        :pswitch_47
++        :pswitch_4f
++        :pswitch_57
++        :pswitch_5e
++    .end packed-switch
++.end method
++
+ .method public inflateTransition(I)Landroid/transition/Transition;
+     .registers 6
+ 
++    invoke-static {p1}, Landroid/transition/TransitionInflater;->ndInflateSystemTransition(I)Landroid/transition/Transition;
++
++    move-result-object v0
++
++    if-eqz v0, :cond_nd_sys
++
++    return-object v0
++
++    :cond_nd_sys
+     .line 75
+     iget-object v0, p0, Landroid/transition/TransitionInflater;->mContext:Landroid/content/Context;
+ 
