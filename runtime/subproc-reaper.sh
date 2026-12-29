@@ -52,6 +52,36 @@ reap_idle() {
         return 0
     fi
 
+    MATCH_CNT=$(echo "$LIST" | wc -l | sed 's/ //g')
+    [ -n "$MATCH_CNT" ] || MATCH_CNT=0
+    FREE_MB=$(pidin info 2>/dev/null | sed -n 's/.*FreeMem:\([0-9]*\)[Mm][Bb].*/\1/p' | sed -n '1p')
+    [ -n "$FREE_MB" ] || FREE_MB=1000
+
+    # Fast path in foreground with plenty of RAM: keep 1 warm preloaded sub-process alive
+    # and skip spawning dumpsys every tick to avoid AMS lock contention and respawn storms.
+    if [ "$FORCE_DAEMON" != "1" ] && [ "$MATCH_CNT" -le 1 ] && [ "$FREE_MB" -ge 700 ]; then
+        ACTIVE_PIDS=" "
+        IFS_OLD=$IFS
+        IFS='
+'
+        for line in $LIST; do
+            IFS=$IFS_OLD
+            [ -n "$line" ] || continue
+            PID=$(echo "$line" | sed 's/^[ ]*\([0-9][0-9]*\).*/\1/')
+            [ -n "$PID" ] && ACTIVE_PIDS="${ACTIVE_PIDS}${PID} "
+        done
+        IFS=$IFS_OLD
+        for f in /dev/shmem/ndsr_idle.*; do
+            [ -f "$f" ] || continue
+            FP="${f##*.}"
+            case "$ACTIVE_PIDS" in
+                *" $FP "*) ;;
+                *) rm -f "$f" ;;
+            esac
+        done
+        return 0
+    fi
+
     ACTS=$(LD_LIBRARY_PATH=$LDLIB /system/bin/dumpsys activity activities 2>/dev/null | grep -E 'mFocusedActivity|mResumedActivity')
     if [ "$FORCE_DAEMON" != "1" ]; then
         case "$ACTS" in
@@ -62,8 +92,6 @@ reap_idle() {
     fi
 
     OOM=$(LD_LIBRARY_PATH=$LDLIB /system/bin/dumpsys activity oom 2>/dev/null)
-    FREE_MB=$(pidin info 2>/dev/null | sed -n 's/.*FreeMem:\([0-9]*\)MB.*/\1/p' | sed -n '1p')
-    [ -n "$FREE_MB" ] || FREE_MB=1000
 
     PROTECTED=" "
     if [ "$FORCE_DAEMON" != "1" ]; then
@@ -78,6 +106,7 @@ reap_idle() {
     fi
 
     ACTIVE_PIDS=" "
+    WARM_KEPT=0
     IFS_OLD=$IFS
     IFS='
 '
@@ -104,6 +133,13 @@ reap_idle() {
             continue
         fi
 
+        # In foreground with ample free RAM, keep 1 idle sub-process warm to prevent respawn churn.
+        if [ "$FORCE_DAEMON" != "1" ] && [ "$FREE_MB" -ge 700 ] && [ "$WARM_KEPT" = "0" ]; then
+            WARM_KEPT=1
+            rm -f "/dev/shmem/ndsr_idle.$PID"
+            continue
+        fi
+
         TICKS=0
         if [ -f "/dev/shmem/ndsr_idle.$PID" ]; then
             IFS= read -r TICKS < "/dev/shmem/ndsr_idle.$PID" || TICKS=0
@@ -112,7 +148,7 @@ reap_idle() {
         echo "$TICKS" > "/dev/shmem/ndsr_idle.$PID"
 
         REQ=2
-        if [ "$FORCE_DAEMON" = "1" ] || [ "$FREE_MB" -lt 450 ]; then
+        if [ "$FORCE_DAEMON" = "1" ] || [ "$FREE_MB" -lt 700 ]; then
             REQ=1
         fi
         if [ "$TICKS" -lt "$REQ" ]; then

@@ -24,11 +24,12 @@ To make upstream review easier, changes are grouped into:
 | `payload.zip`: `var/android/ndstage/lib/libzz.so` | `patches/native/emutls-lock.md` | A |
 | `payload.zip`: `var/android/ndstage/framework/core.jar` | `patches/smali/core.jar.patch` | A |
 | `payload.zip`: `var/android/ndstage/framework/framework.jar` | `patches/smali/framework.jar.patch` | A + B |
-| `payload.zip`: `var/android/ndstage/framework/services.jar` | `patches/smali/services.jar.patch` | A |
+| `payload.zip`: `var/android/ndstage/framework/services.jar` | `patches/smali/services.jar.patch`, `src/java/com/android/server/pm/NdDigestCache.java`, `src/smali/com/android/server/pm/NdDigestCache.smali` | A |
 | `payload.zip`: `var/android/ndstage/l1/framework-newdroid23-full.jar` | `patches/smali/framework-newdroid23-full.jar.patch`, `src/smali/android/media/NdImageReaderGl.smali`, `src/java/android/media/NdImageReaderGl.java` | A (with small B hook) |
 | `payload.zip`: `var/android/ndstage/l1/newdroid23-classes-stable.txt` | `patches/smali/newdroid23-classes-stable.txt.patch` | A |
 | `vmopts.local` | `runtime/vmopts.local` | A |
 | `subproc-reaper.sh` | `runtime/subproc-reaper.sh` | A |
+| `bb10-powersave.sh` | `runtime/bb10-powersave.sh` | A |
 
 ---
 
@@ -67,14 +68,42 @@ To make upstream review easier, changes are grouped into:
 - **File**: `patches/overlay/newdroid-overlay.sh.patch`
 - **What it fixes**: Adds `gw_lcd_on()` and `gw_wait_lcd_on()` blocking on `/pps/services/backlight/display0/state?wait` so `gidwatch` does not poll every 5 seconds while the display is off, significantly reducing standby wakeups and battery drain.
 
-### 6. Dalvik Heap Headroom Tuning (`vmopts.local`)
+### 6. Dalvik Heap, Explicit-GC & JIT Tuning (`vmopts.local`)
 - **File**: `runtime/vmopts.local`
-- **What it does**: Sets `-XX:HeapMinFree=2m`, `-XX:HeapMaxFree=16m`, and `-XX:HeapTargetUtilization=0.75` (instead of `8m`/`48m`/`0.4`), reducing unnecessary free-heap reservation per Android process under BB10's 3 GB RAM / 200 MB severe memory threshold.
+- **What it does**: Appends `-Xms16m`, `-XX:HeapMinFree=6m`, `-XX:HeapMaxFree=32m`, `-XX:HeapTargetUtilization=0.55`, `-XX:+DisableExplicitGC`, and `-Xjitthreshold:1000` (14 total VM options, within `libdexinj.so`'s 16-option cap). Eliminates main-thread `System.gc()` freezes (`1069–1247 ms` measured), reduces `GC_FOR_ALLOC` thrashing on large heaps, and prevents 32,768-entry `JitTable` overflow resets in large multi-dex apps. `newdroid-overlay.sh` accepts `+` and `,` in the `vmopts.local` filter regex.
 
 ### 7. Event-Driven Idle Sub-Process Reclaimer (`subproc-reaper.sh`)
 - **File**: `runtime/subproc-reaper.sh` (installed to `/var/addons/nd-subproc-reaper/init/start.sh`)
 - **What it fixes**: Heavy multi-process Android apps accumulate idle background sub-processes (e.g., `:appbrand0..3`, each hosting its own Chromium/V8 instance), which can push BB10 free RAM below the 200 MB `MemoryMonitor` severe threshold and trigger a force-stop of the entire foreground app.
-- **How**: Blocks on QNX PPS (`/pps/services/android/status?wait,delta`) with 0% CPU and zero wakeups in standby. When Android is in foreground (`mode::normal`), reclaims idle non-foreground sub-processes matching `/accounts/devuser/rootdata/nd-reaper.conf` (default `:appbrand`) after ~16 seconds (or 1 tick if `FreeMem < 450 MB`), protects active foreground slots and launching proxy activities, and uses a `crashCount=2` cooldown window to prevent service respawn loops.
+- **How**: Blocks on QNX PPS (`/pps/services/android/status?wait,delta`) with 0% CPU and zero wakeups in standby. In foreground with `FreeMem >= 550 MB`, keeps 1 warm preloaded sub-process alive and skips spawning `dumpsys` when ≤ 1 matching sub-process exists (avoiding AMS lock contention and respawn churn), while immediately reclaiming 2nd+ idle sub-processes (and all idle sub-processes when `FreeMem < 550 MB` or leaving Android). Uses a `crashCount=2` cooldown window to prevent service respawn loops.
+
+### 7b. `NdDigestCache`, `0.5x` Default Animation Scales & 1440×1440 HWUI/Glyph Caches (`IMGVER=36`–`37`)
+- **Files**: `src/java/com/android/server/pm/NdDigestCache.java`, `src/smali/com/android/server/pm/NdDigestCache.smali`, `patches/smali/services.jar.patch`, `patches/overlay/newdroid-overlay.sh.patch`, `runtime/newdroid-overlay.sh`
+- **What it fixes**:
+  - `NdDigestCache` caches `QNXInstallerService.computeDigest()` SHA-1 results in memory and under `/data/system/nd-digest-cache` (moved from `/data/install/.nd-digest-cache` in `IMGVER=37` because BB10's `AndroidConfig.getPackageDnOfInstalledApplication()` expects every entry in `/data/install/` to end in `.SHA1`, crashing `com.android.systemapps` on focus changes otherwise), keyed by path, file size, and mtime, eliminating ~12.8 s APK re-hashing on every app launch/card re-open.
+  - `WindowManagerService` lowers default `mWindowAnimationScale`, `mTransitionAnimationScale`, and `mAnimatorDurationScale` from `1.0f` to `0.5f` (still overridden by `Settings.Global`).
+  - `newdroid-overlay.sh` (`IMGVER=36`) populates `ro.hwui.*` texture/layer caches (`72m`/`48m`) and `2048×1024` font glyph atlases in `/system/build.cfg` for 1440×1440 (480 DPI) CJK rendering.
+
+### 7c. App-UID `1px` Floor for `status_bar_height` (`framework.jar`, `IMGVER=37`)
+- **Files**: `patches/smali/framework.jar.patch` (`android/content/res/Resources.smali`)
+- **What it fixes**:
+  - BB10 reports `status_bar_height` (`0x0105000c`) as `0.0dp` (`0px`) with a 0-height `StatusBar` frame. Fullscreen/translucent-status apps that query `getDimension*` for `status_bar_height` treat `<= 0` as missing—either falling back to a hardcoded `25dp` (`82px`) offset (pushing secondary/collapsed headers down so they peek out under the real action bar) or retrying and aborting top-padding setup (leaving top list items occluded under the action bar).
+  - For application processes (`Process.myUid() >= 10000`), `Resources.getDimension`, `getDimensionPixelOffset`, and `getDimensionPixelSize` return `1.0f` / `1` when `id == 0x0105000c` resolves to `<= 0`, while keeping `0` for system processes (`system_server`, `com.android.systemapps`). The `Process.myUid()` check runs outside the `mAccessLock` monitor block to satisfy Dalvik verification.
+
+### 7d. `ro.sf.lcd_density` Support, RAM-Aware HWUI Caches, Dalvik GC & Standby Powersave (`IMGVER=38`)
+- **Files**: `patches/smali/services.jar.patch` (`LocalDisplayAdapter$LocalDisplayDevice.smali`), `runtime/newdroid-overlay.sh`, `runtime/vmopts.local`, `runtime/subproc-reaper.sh`, `runtime/bb10-powersave.sh`, `deploy.sh`
+- **What it fixes**:
+  - `LocalDisplayAdapter$LocalDisplayDevice.getDisplayDeviceInfoLocked()` now honors `ro.sf.lcd_density` (`120..640`) and defaults to `400 dpi` on `>= 1440×1440` (`densityDpi >= 480`) screens so adaptive apps render comfortably scaled instead of upscaling to `576 dpi`. Lower-resolution models (Q5/Q10/Classic/Z10/Z30/Leap) keep native density untouched. Override via `/accounts/devuser/rootdata/nd-density` or opt out via `nd-stock-density`.
+  - `newdroid-overlay.sh` dynamically sizes `ro.hwui.*` caches based on total RAM (`>= 2500 MB`: `36m/24m/16m`, `< 2500 MB`: `24m/16m/8m`) to avoid exhausting QNX GPU/KGSL memory when multi-process apps open.
+  - `vmopts.local` removes `-XX:+DisableExplicitGC` so `onTrimMemory()` and activity transitions can reclaim dead native `Bitmap`/EGL buffers promptly.
+  - `subproc-reaper.sh` fixes case-insensitive `[Mm][Bb]` RAM parsing and raises the foreground warm-keep threshold to `700 MB`; `deploy.sh` starts it after `newdroid-overlay.sh install` so its PPS fd binds to the active `android_core`.
+  - `bb10-powersave.sh` packages the event-driven standby powersave addon (zero-wakeup backlight PPS listener, auto-detected Broadcom `wl_bcm_dhd`/`bcm0` multicast filters + `PM 2`/`bcn_li_dtim 3`/`pm2_sleep_ret 50` screen-off tuning and `PM 2`/`bcn_li_dtim 0`/`pm2_sleep_ret 200` on screen-on, stops `standbymon` + unused legacy daemons, and safely trims configured idle main processes after 5 min of screen-off only when CPU-idle over 2 s, keeping `:push` alive and guarding active calls/audio).
+
+### 7e. Automatic Bundled-OpenSSL `.dynstr` SONAME Isolation (`newdroid-overlay.sh`)
+- **Files**: `runtime/newdroid-overlay.sh`, `patches/overlay/newdroid-overlay.sh.patch`
+- **What it fixes**: Android 6 lacks Android 7+ linker namespaces, so apps bundling their own OpenSSL/BoringSSL (`libcrypto.so`, `libssl.so`) collide with `/system/lib/` OpenSSL 1.0.2u and fail to resolve symbols at `dlopen()` time.
+- **How**: `app_ssl_isolate()` scans `/data/app-lib/*` for apps shipping `libcrypto.so` or `libssl.so`, restores pristine `.so` files from the APK if leftover extra `.so` files indicate an earlier manual patch, and rewrites **only** ELF `.dynstr` entries (`libcrypto.so` -> `libndcrpt.so`, `libssl.so` -> `libnds.so`, identical byte lengths) — leaving non-ELF metadata files and `.rodata` untouched. Isolated copies are cached under `/accounts/devuser/rootdata/nd-appssl-cache/<app-dir>` with a `.stamp` checksum marker and restored automatically in `ready()` after boot-time `PackageManagerService` scans (and in `gidwatch()` via `app_ssl_watch()` whenever `/data/system/packages.list` updates).
+- **Opt-out**: `touch /accounts/devuser/rootdata/nd-no-appssl`.
 
 ### 8. API 23 `DexPathList` / `BaseDexClassLoader` + `JarURLConnectionImpl`
 - **File**: `patches/smali/core.jar.patch`
@@ -111,8 +140,4 @@ To make upstream review easier, changes are grouped into:
 ### 2. Front-Camera Orientation & Software Encoder Fallback (`framework.jar`)
 - **File**: `patches/smali/framework.jar.patch`
   - `android/hardware/Camera.smali`: adds `ndFixCameraInfo()` (adjusts front-camera orientation `0` -> `180`; cleared in `release()`).
-  - `android/media/MediaCodec.smali`: adds `ndCheckWeChatVoipEnc()` to force software video encoding on the affected VoIP encoder path so frames route reliably through `NdImageReaderGl`.
-
-### 3. `wx_ssl_keep()` in `newdroid-overlay.sh` (Do NOT Merge Upstream)
-- **File**: `patches/overlay/newdroid-overlay.sh.patch`
-- **What it is**: A leftover local hook called inside `ready()`. It is a complete no-op unless a user-local directory exists on the device. It should be omitted from any upstream merge.
+  - `android/media/MediaCodec.smali`: forces software video encoding on the affected VoIP video encoder path so frames route reliably through `NdImageReaderGl`.

@@ -223,3 +223,102 @@
  .end method
  
  .method private ndGetTasks0(IILandroid/app/IThumbnailReceiver;)Ljava/util/List;
+--- a/com/android/server/pm/QNXInstallerService.smali
++++ b/com/android/server/pm/QNXInstallerService.smali
+@@ -2265,9 +2265,21 @@
+ 
+     .prologue
+     .line 632
++    invoke-static {p0}, Lcom/android/server/pm/NdDigestCache;->get(Ljava/lang/String;)[B
++
++    move-result-object v0
++
++    if-nez v0, :cond_nd_hit
++
+     invoke-static {p0}, Lcom/android/server/pm/QNXInstallerService;->computeDigestAsBytes(Ljava/lang/String;)[B
+ 
+     move-result-object v0
++
++    if-eqz v0, :cond_nd_hit
++
++    invoke-static {p0, v0}, Lcom/android/server/pm/NdDigestCache;->put(Ljava/lang/String;[B)V
++
++    :cond_nd_hit
+ 
+     .line 633
+     .local v0, "digest":[B
+--- a/com/android/server/wm/WindowManagerService.smali
++++ b/com/android/server/wm/WindowManagerService.smali
+@@ -1162,17 +1162,17 @@
+     iput-object v8, p0, Lcom/android/server/wm/WindowManagerService;->mFocusedApp:Lcom/android/server/wm/AppWindowToken;
+ 
+     .line 583
+-    const/high16 v8, 0x3f800000    # 1.0f
++    const/high16 v8, 0x3f000000    # 0.5f
+ 
+     iput v8, p0, Lcom/android/server/wm/WindowManagerService;->mWindowAnimationScale:F
+ 
+     .line 584
+-    const/high16 v8, 0x3f800000    # 1.0f
++    const/high16 v8, 0x3f000000    # 0.5f
+ 
+     iput v8, p0, Lcom/android/server/wm/WindowManagerService;->mTransitionAnimationScale:F
+ 
+     .line 585
+-    const/high16 v8, 0x3f800000    # 1.0f
++    const/high16 v8, 0x3f000000    # 0.5f
+ 
+     iput v8, p0, Lcom/android/server/wm/WindowManagerService;->mAnimatorDurationScale:F
+ 
+--- a/com/android/server/display/LocalDisplayAdapter$LocalDisplayDevice.smali
++++ b/com/android/server/display/LocalDisplayAdapter$LocalDisplayDevice.smali
+@@ -301,9 +301,49 @@
+     add-float/2addr v1, v2
+ 
+     float-to-int v1, v1
++
++    const-string v2, "ro.sf.lcd_density"
++
++    const/4 v3, 0x0
++
++    invoke-static {v2, v3}, Landroid/os/SystemProperties;->getInt(Ljava/lang/String;I)I
++
++    move-result v2
++
++    const/16 v3, 0x78
++
++    if-lt v2, v3, :cond_nd_def_dpi
++
++    const/16 v3, 0x280
++
++    if-gt v2, v3, :cond_nd_def_dpi
++
++    move v1, v2
++
++    goto :goto_nd_set_dpi
++
++    :cond_nd_def_dpi
++    const/16 v2, 0x1e0
+ 
++    if-lt v1, v2, :goto_nd_set_dpi
++
++    iget v2, v0, Lcom/android/server/display/DisplayDeviceInfo;->width:I
++
++    const/16 v3, 0x578
++
++    if-lt v2, v3, :goto_nd_set_dpi
++
++    iget v2, v0, Lcom/android/server/display/DisplayDeviceInfo;->height:I
++
++    if-lt v2, v3, :goto_nd_set_dpi
++
++    const/16 v1, 0x190
++
++    :goto_nd_set_dpi
+     iput v1, v0, Lcom/android/server/display/DisplayDeviceInfo;->densityDpi:I
+ 
++    const/4 v3, 0x1
++
+     .line 153
+     iget-object v0, p0, Lcom/android/server/display/LocalDisplayAdapter$LocalDisplayDevice;->mInfo:Lcom/android/server/display/DisplayDeviceInfo;
+ 

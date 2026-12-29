@@ -77,7 +77,7 @@ STOCK_DVM="3783597269 941764"; PATCHED_DVM="512900853 941764"; DVM_OFF=615028; D
 # restricting preview-size-values to square-only (720x720,480x480,352x352), rejecting 640x480
 # in ACamera::isValidResolution ("Preview size should be square: 640x480"), and injecting
 # 90/270-deg preview callback rotation. Patching byte 0x38e98 (233112: 'c'->'X') disables
-# the legacy com.tencent.mm quirk so modern WeChat gets native 640x480/1280x720 preview.
+# the legacy com.tencent.mm quirk so affected camera apps get native 640x480/1280x720 preview.
 # Opt-out: touch $RD/nd-stock-cam, rebuild.
 STOCK_CAM="3288820274 275448"; PATCHED_CAM="3271628744 275448"; CAM_OFF=233112
 # /system/bin/linker_helper, the android ELF loader of EXEC'D android programs, with the cx.so
@@ -105,7 +105,7 @@ NEW_CRYPTO="3561644910 1659252"; NEW_SSL="4267302858 327224"  # libssl: batch491
 STOCK_ICU="543335898 11608560"
 # Bump when prep() builds a different image from the same payload (e.g. 2 = CA store added),
 # so a package upgrade rebuilds existing images instead of keeping the old one. (3 = etc/nd-*.txt.)
-IMGVER=35  # 34 = b536: Chromium-based browsers in the built-in WebView exclusions (etc/nd-cwebview-exclude.txt); 33 = r346: lib/libc++.so -> nd/libc++.so symlink (SoLoader finds the platform libc++ on its system path; Instagram); 32 = batch527: libdvm.so createVtable package-private final patch (dvm-ppfinal.bytes); 31 = r341 (b507): batch505 libstagefright.so MediaCodec FlushCompleted patch (CHECK_EQ(mState, FLUSHING) -> ignored, AOSP 5+; b505 had claimed 29); 30 = r340: batch503 pmapp keeps one copy of a slot-free APK (hard link + pmapp tidy) and batch502 lib/nd/libc++.so with std::__1 aliases; 29 = r339: batch498 /system/nd-syscards/ (card icons of the bundled apps etc/nd-syscards.txt registers); 28 = batch491: cacerts named by subject_hash_old (Android names; with the batch491 core.jar) + libssl SESSION_MAY_NOT_BE_CREATED pin; 27 = r337: batch489 libjavacrypto.so in LIBS (AOSP 6 conscrypt JNI; image lib/ + arm pathtrust), with batch487 telephony-common in the payload; 26 = batch484: build.cfg dalvik.vm.heapsize=384m (largeHeap ceiling 512m -> 384m, matches vmopts -Xmx384m); 25 = batch481: Roboto 2 fonts for every Roboto family + sans-serif-light/-thin bold faces + sans-serif-condensed-light (fonts/ in the payload); 24 = r331: apigap (batch471-473: MediaCodec Image, ImageWriter, Element.YUV, RS strict float3 -0.0; framework.jar + L1 jar + libdexinj, no overlay logic change); 23 = r330: the Chromium WebView is part of bb10-newdroid ($PKG/webview), on for every app, etc/nd-cwebview-exclude.txt + nd-cwebview/chrome-version (wv-fold, which claimed 20); 22 = r329: OpenSSL 1.0.2u libcrypto.so + libssl.so (ossl) + media-pdf soft codecs (opus/vp9/hevc/mpeg2; vpx encoder not listed) + libndpdf.so; 21 = r328 merge (nd-gaps1 + later overlay changes in this release; wv-fold also claimed 20); 20 = IANA tzdata 2026f + ICU tz resources, etc/permissions: org.apache.http.legacy library + android.software.webview feature, NdSysIntents (nd-gaps1); 19 = Chromium WebView from bb10-webview in /system/nd-cwebview + app/webview.apk, pre-built shared twin (wv-pkg); 18 = fonts: medium family's bold faces as NdMedium-Bold*.ttf copies (r320-fonts v2); 17 = fonts/Roboto-Medium+Black + etc/system_fonts.xml (r320-fonts); 16 = nd-screencap direct write on /dev/shmem (r319b); 15 = bin/nd-screencap; 14 = bin/linker (constructor stack of exec'd programs); 13 = linker_helper + cx.so + libndq.so (terminals for exec'd programs); 4 = WebView TLS 1.2 (libchromium_net.so), 5 = ro.opengles.version, 6 = libndwebp.so, 7 = lib/nd/libc++.so, 8 = bin/appops, 9 = abilist + ro.boot.hardware, 10 = Binder identity patch, 11 = binder stopProcess patch, 12 = ro.debuggable + ro.adb.secure + security_patch
+IMGVER=38  # 38 = RAM-aware HWUI caches + ro.sf.lcd_density (400 dpi default on 3GB/1440x1440, customizable via $RD/nd-density); 37 = NdDigestCache in /data/system/nd-digest-cache + Resources status_bar_height 1px app-UID floor; 36 = NdDigestCache + 0.5x default animations + 1440x1440 HWUI/glyph caches + vmopts +/+ regex; 35 = v13 libdexinj v4.2; 34 = b536: Chromium-based browsers in the built-in WebView exclusions (etc/nd-cwebview-exclude.txt); 33 = r346: lib/libc++.so -> nd/libc++.so symlink (SoLoader finds the platform libc++ on its system path; Instagram); 32 = batch527: libdvm.so createVtable package-private final patch (dvm-ppfinal.bytes); 31 = r341 (b507): batch505 libstagefright.so MediaCodec FlushCompleted patch (CHECK_EQ(mState, FLUSHING) -> ignored, AOSP 5+; b505 had claimed 29); 30 = r340: batch503 pmapp keeps one copy of a slot-free APK (hard link + pmapp tidy) and batch502 lib/nd/libc++.so with std::__1 aliases; 29 = r339: batch498 /system/nd-syscards/ (card icons of the bundled apps etc/nd-syscards.txt registers); 28 = batch491: cacerts named by subject_hash_old (Android names; with the batch491 core.jar) + libssl SESSION_MAY_NOT_BE_CREATED pin; 27 = r337: batch489 libjavacrypto.so in LIBS (AOSP 6 conscrypt JNI; image lib/ + arm pathtrust), with batch487 telephony-common in the payload; 26 = batch484: build.cfg dalvik.vm.heapsize=384m (largeHeap ceiling 512m -> 384m, matches vmopts -Xmx384m); 25 = batch481: Roboto 2 fonts for every Roboto family + sans-serif-light/-thin bold faces + sans-serif-condensed-light (fonts/ in the payload); 24 = r331: apigap (batch471-473: MediaCodec Image, ImageWriter, Element.YUV, RS strict float3 -0.0; framework.jar + L1 jar + libdexinj, no overlay logic change); 23 = r330: the Chromium WebView is part of bb10-newdroid ($PKG/webview), on for every app, etc/nd-cwebview-exclude.txt + nd-cwebview/chrome-version (wv-fold, which claimed 20); 22 = r329: OpenSSL 1.0.2u libcrypto.so + libssl.so (ossl) + media-pdf soft codecs (opus/vp9/hevc/mpeg2; vpx encoder not listed) + libndpdf.so; 21 = r328 merge (nd-gaps1 + later overlay changes in this release; wv-fold also claimed 20); 20 = IANA tzdata 2026f + ICU tz resources, etc/permissions: org.apache.http.legacy library + android.software.webview feature, NdSysIntents (nd-gaps1); 19 = Chromium WebView from bb10-webview in /system/nd-cwebview + app/webview.apk, pre-built shared twin (wv-pkg); 18 = fonts: medium family's bold faces as NdMedium-Bold*.ttf copies (r320-fonts v2); 17 = fonts/Roboto-Medium+Black + etc/system_fonts.xml (r320-fonts); 16 = nd-screencap direct write on /dev/shmem (r319b); 15 = bin/nd-screencap; 14 = bin/linker (constructor stack of exec'd programs); 13 = linker_helper + cx.so + libndq.so (terminals for exec'd programs); 4 = WebView TLS 1.2 (libchromium_net.so), 5 = ro.opengles.version, 6 = libndwebp.so, 7 = lib/nd/libc++.so, 8 = bin/appops, 9 = abilist + ro.boot.hardware, 10 = Binder identity patch, 11 = binder stopProcess patch, 12 = ro.debuggable + ro.adb.secure + security_patch
 export PYTHONHOME=/usr
 
 ck()  { cksum < "$1" 2>/dev/null | { read a b c; echo "$a $b"; }; }
@@ -684,6 +684,7 @@ gidwatch() {
             mgn=$((mgn + 1)); [ $mgn -ge 24 ] && { mig_stop; mgd=1; }
         else mgn=0; fi
         cardwatch
+        app_ssl_watch
         sleep 5
     done
     rm -f $P
@@ -711,6 +712,18 @@ cardwatch() {
     mounted || return 0
     syscards; pmcards
     : > $CARDMARK
+    return 0
+}
+SSLMARK=/dev/shmem/nd-appssl.mark
+app_ssl_watch() {
+    [ -f $READY ] && [ -f /data/system/packages.list ] || return 0
+    [ -f $RD/nd-no-appssl ] && return 0
+    [ -f $SSLMARK ] && ! [ /data/system/packages.list -nt $SSLMARK ] && return 0
+    installer_busy && return 0
+    boot_running && return 0
+    mounted || return 0
+    app_ssl_isolate
+    : > $SSLMARK
     return 0
 }
 # Installs that Android apps hand over through PackageInstaller sessions (Aurora Store, and any store
@@ -1546,6 +1559,27 @@ prep() {
     { grep -v '^dalvik\.vm\.heap' $SYS/build.cfg | sed 's/^ro\.build\.version\.release=.*/ro.build.version.release=6.0.1/'
       echo 'dalvik.vm.heapstartsize=8m'; echo 'dalvik.vm.heapgrowthlimit=192m'; echo 'dalvik.vm.heapsize=384m'
       echo 'dalvik.vm.heaptargetutilization=0.75'; echo 'dalvik.vm.heapminfree=512k'; echo 'dalvik.vm.heapmaxfree=8m'
+      # RAM-aware HWUI texture/layer and glyph atlas caches (safe for both 2GB and 3GB BB10 models)
+      _tot_mb=$(pidin info 2>/dev/null | sed -n 's/.*FreeMem:[0-9]*[Mm][Bb]\/\([0-9]*\)[Mm][Bb].*/\1/p' | sed -n '1p')
+      [ -n "$_tot_mb" ] || _tot_mb=2048
+      if [ "$_tot_mb" -ge 2500 ]; then
+          _hwui_props="ro.hwui.texture_cache_size=36 ro.hwui.layer_cache_size=24 ro.hwui.r_buffer_cache_size=4 ro.hwui.path_cache_size=16 ro.hwui.gradient_cache_size=1 ro.hwui.drop_shadow_cache_size=4 ro.hwui.texture_cache_flushrate=0.5 ro.hwui.text_small_cache_width=1024 ro.hwui.text_small_cache_height=1024 ro.hwui.text_large_cache_width=2048 ro.hwui.text_large_cache_height=512"
+      else
+          _hwui_props="ro.hwui.texture_cache_size=24 ro.hwui.layer_cache_size=16 ro.hwui.r_buffer_cache_size=4 ro.hwui.path_cache_size=8 ro.hwui.gradient_cache_size=1 ro.hwui.drop_shadow_cache_size=4 ro.hwui.texture_cache_flushrate=0.6 ro.hwui.text_small_cache_width=1024 ro.hwui.text_small_cache_height=512 ro.hwui.text_large_cache_width=1024 ro.hwui.text_large_cache_height=1024"
+      fi
+      for _hp in $_hwui_props; do
+          grep -q "^${_hp%%=*}=" $SYS/build.cfg || echo "$_hp"
+      done
+      # Display density: custom override via $RD/nd-density (120..640), opt-out via $RD/nd-stock-density,
+      # otherwise default to 400 dpi on 3GB (1440x1440) devices so UI/fonts stay comfortably scaled.
+      if [ -f "$RD/nd-density" ]; then
+          _nd_dpi=$(sed -n '1p' "$RD/nd-density" 2>/dev/null | sed 's/[^0-9]//g')
+          if [ -n "$_nd_dpi" ] && [ "$_nd_dpi" -ge 120 ] && [ "$_nd_dpi" -le 640 ]; then
+              echo "ro.sf.lcd_density=$_nd_dpi"
+          fi
+      elif [ ! -f "$RD/nd-stock-density" ] && [ "$_tot_mb" -ge 2500 ]; then
+          grep -q '^ro\.sf\.lcd_density=' $SYS/build.cfg || echo 'ro.sf.lcd_density=400'
+      fi
       # The OpenGL ES version apps are told (ConfigurationInfo.reqGlEsVersion). The Player never sets it,
       # so it read 0 -- "no GLES 2" -- and Google Maps, believing that, never drew its map (Q5,
       # 2026-11-01). Adreno 225 is OpenGL ES 2.0: 0x20000. Only set it when the stock file has none.
@@ -2052,7 +2086,7 @@ data_prep() {
     # Local tuning: lines in $RD/vmopts.local are appended LAST (Dalvik takes the last value of an option),
     # e.g. heap headroom experiments. Only lines that look like VM options: a malformed one stops
     # CreateJavaVM and the whole runtime with it.
-    [ -f $RD/vmopts.local ] && grep -E '^-X[A-Za-z:]+[A-Za-z0-9.=:/_-]*$' $RD/vmopts.local >> $RD/vmopts
+    [ -f $RD/vmopts.local ] && grep -E '^-X[A-Za-z:+]+[A-Za-z0-9.=:/_,+-]*$' $RD/vmopts.local >> $RD/vmopts
     # ...and once, drop the secondary-dex odexes our multidex loader built before this (0% quickened):
     # each app rebuilds its own on its next start. Classic, Aurora Store: scroll 26-28 -> 40-44 fps.
     if [ ! -f $RD/nd-nodexoptall ] && [ ! -f $RD/nd-dexoptall.done ] && [ -d $DD/data ]; then
@@ -2606,26 +2640,279 @@ pmapp_set() {
 }
 
 # Mark this boot's runtime ready and install what Android app packages queued while it was not.
-wx_ssl_keep() {
-    wx_s=$RD/wechat_8042_ssl_patched; wx_d=/data/app-lib/com.tencent.mm-1; wx_n=/data/data/com.tencent.mm/cache/.nrelro
-    [ -d "$wx_s" ] && [ -d "$wx_d" ] && [ -f "$wx_s/libwechatmm.so" ] || return 0
-    grep -q '<package name="com.tencent.mm" .*version="2460"' /data/system/packages.xml 2>/dev/null || return 0
-    if [ "$(ck "$wx_d/libwechatmm.so")" = "$(ck "$wx_s/libwechatmm.so")" ] \
-       && [ -f "$wx_d/libwxcrpt.so" ] && [ -f "$wx_d/libwxs.so" ]; then return 0; fi
-    wx_o=$(ls -ldn "$wx_d" 2>/dev/null | awk '{print $3":"$4}')
-    wx_c=0
-    for wx_f in "$wx_s"/*.so; do
-        [ -f "$wx_f" ] || continue
-        wx_b=${wx_f##*/}
-        cat "$wx_f" > "$wx_d/$wx_b.ndtmp" 2>/dev/null && mv -f "$wx_d/$wx_b.ndtmp" "$wx_d/$wx_b" 2>/dev/null || { rm -f "$wx_d/$wx_b.ndtmp"; continue; }
-        [ -n "$wx_o" ] && chown "$wx_o" "$wx_d/$wx_b" 2>/dev/null
-        chmod 755 "$wx_d/$wx_b" 2>/dev/null
-        [ -f "$wx_n/$wx_b" ] && rm -f "$wx_n/$wx_b" 2>/dev/null
-        wx_c=$((wx_c + 1))
+app_ssl_isolate() {
+    [ -f $RD/nd-no-appssl ] && return 0
+    [ -d /data/app-lib ] || return 0
+    asi_root=$RD/nd-appssl-cache
+    if [ -d "$asi_root" ]; then
+        for asi_o in "$asi_root"/*; do
+            [ -d "$asi_o" ] || continue
+            asi_ob=${asi_o##*/}
+            [ -d "/data/app-lib/$asi_ob" ] || rm -rf "$asi_o" 2>/dev/null || true
+        done
+    fi
+    asi_py=/usr/bin/python3.2; asi_ph=/usr
+    [ -x /base/usr/bin/python3.2 ] && { asi_py=/base/usr/bin/python3.2; asi_ph=/base/usr; }
+    for asi_d in /data/app-lib/*; do
+        [ -d "$asi_d" ] || continue
+        [ -f "$asi_d/libcrypto.so" ] || [ -f "$asi_d/libssl.so" ] || continue
+        asi_b=${asi_d##*/}
+        asi_c=$asi_root/$asi_b
+        asi_kc=""; [ -f "$asi_d/libcrypto.so" ] && asi_kc=$(ck "$asi_d/libcrypto.so")
+        asi_ks=""; [ -f "$asi_d/libssl.so" ] && asi_ks=$(ck "$asi_d/libssl.so")
+        asi_k="${asi_kc}|${asi_ks}"
+        if [ -f "$asi_c/.stamp" ]; then
+            _sk=""; _sf=""; _sc=""
+            { IFS= read -r _sk; IFS= read -r _sf; IFS= read -r _sc; } < "$asi_c/.stamp" 2>/dev/null || true
+            if [ "$_sk" = "$asi_k" ]; then
+                [ "$_sf" = "NONE" ] && continue
+                if [ -n "$_sf" ] && [ -f "$asi_d/$_sf" ] && [ "$(ck "$asi_d/$_sf")" = "$_sc" ] \
+                   && { [ ! -f "$asi_c/libndcrpt.so" ] || [ -f "$asi_d/libndcrpt.so" ]; } \
+                   && { [ ! -f "$asi_c/libnds.so" ] || [ -f "$asi_d/libnds.so" ]; }; then
+                    continue
+                fi
+                asi_ref="$asi_d/libcrypto.so"; [ -f "$asi_ref" ] || asi_ref="$asi_d/libssl.so"
+                asi_ug=$(ls -ldn "$asi_ref" 2>/dev/null | awk '{print $3":"$4}')
+                asi_pkg=${asi_b%-[0-9]*}
+                asi_rc=0
+                for asi_f in "$asi_c"/*.so; do
+                    [ -f "$asi_f" ] || continue
+                    asi_fn=${asi_f##*/}
+                    cat "$asi_f" > "$asi_d/$asi_fn.ndtmp" 2>/dev/null \
+                        && mv -f "$asi_d/$asi_fn.ndtmp" "$asi_d/$asi_fn" 2>/dev/null \
+                        || { rm -f "$asi_d/$asi_fn.ndtmp"; continue; }
+                    [ -n "$asi_ug" ] && chown "$asi_ug" "$asi_d/$asi_fn" 2>/dev/null || true
+                    chmod 755 "$asi_d/$asi_fn" 2>/dev/null || true
+                    [ -f "/data/data/$asi_pkg/cache/.nrelro/$asi_fn" ] && rm -f "/data/data/$asi_pkg/cache/.nrelro/$asi_fn" 2>/dev/null || true
+                    [ -f "/data/data/$asi_pkg/app_recovery_lib/$asi_fn" ] && rm -f "/data/data/$asi_pkg/app_recovery_lib/$asi_fn" 2>/dev/null || true
+                    asi_rc=$((asi_rc + 1))
+                done
+                hist appssl "restored $asi_rc isolated OpenSSL libs in $asi_b after PM scan"
+                continue
+            fi
+        fi
+        [ -x "$asi_py" ] || continue
+        asi_ps=/dev/shmem/nd-appssl.$$.py
+        cat > "$asi_ps" <<'NDAPPSSL'
+import os, re, shutil, struct, sys, zipfile
+
+libdir = sys.argv[1]
+cache_dir = sys.argv[2]
+base_name = os.path.basename(libdir)
+
+def write_atomic(path, raw, uid=None, gid=None):
+    tmp = path + ".ndtmp"
+    f = open(tmp, "wb")
+    try:
+        f.write(raw)
+    finally:
+        f.close()
+    if uid is not None and gid is not None:
+        try:
+            os.chown(tmp, uid, gid)
+        except OSError:
+            pass
+    os.chmod(tmp, 0o755)
+    os.rename(tmp, path)
+
+def get_dynstr_ranges(data):
+    if len(data) < 52 or data[:4] != b"\x7fELF" or data[4] != 1 or data[5] != 1:
+        return []
+    e_phoff = struct.unpack_from("<I", data, 28)[0]
+    e_shoff = struct.unpack_from("<I", data, 32)[0]
+    e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<HHHHH", data, 42)
+    ranges = []
+    if e_shoff and e_shnum and e_shstrndx < e_shnum:
+        shs = [struct.unpack_from("<10I", data, e_shoff + i * e_shentsize) for i in range(e_shnum)]
+        shstr_sh = shs[e_shstrndx]
+        shstr = data[shstr_sh[4]:shstr_sh[4] + shstr_sh[5]]
+        for sh in shs:
+            nm_off = sh[0]
+            end = shstr.find(b"\x00", nm_off)
+            nm = shstr[nm_off:end] if end != -1 else b""
+            if nm == b".dynstr" and sh[4] + sh[5] <= len(data):
+                ranges.append((sh[4], sh[4] + sh[5]))
+    if ranges:
+        return ranges
+    loads = []
+    dyn_off = dyn_sz = 0
+    for i in range(e_phnum):
+        p_type, p_off, p_vaddr, p_paddr, p_filesz, p_memsz, p_flags, p_align = struct.unpack_from("<8I", data, e_phoff + i * e_phentsize)
+        if p_type == 1:
+            loads.append((p_vaddr, p_filesz, p_off))
+        elif p_type == 2:
+            dyn_off, dyn_sz = p_off, p_filesz
+    if dyn_off and dyn_sz:
+        strtab_va = strsz = 0
+        for off in range(dyn_off, dyn_off + dyn_sz, 8):
+            tag, val = struct.unpack_from("<II", data, off)
+            if tag == 0:
+                break
+            elif tag == 5:
+                strtab_va = val
+            elif tag == 10:
+                strsz = val
+        if strtab_va and strsz:
+            for va, fsz, foff in loads:
+                if va <= strtab_va and strtab_va + strsz <= va + fsz:
+                    s = foff + (strtab_va - va)
+                    ranges.append((s, s + strsz))
+                    break
+    return ranges
+
+def patch_dynstr(data, repls):
+    ranges = get_dynstr_ranges(data)
+    if not ranges or not repls:
+        return None, 0
+    buf = bytearray(data)
+    total = 0
+    for s, e in ranges:
+        sub = buf[s:e]
+        changed = False
+        for old, new in repls:
+            pos = 0
+            while True:
+                idx = sub.find(old, pos)
+                if idx == -1:
+                    break
+                sub[idx:idx + len(old)] = new
+                total += 1
+                changed = True
+                pos = idx + len(old) - 1
+        if changed:
+            buf[s:e] = sub
+    if total == 0:
+        return None, 0
+    return bytes(buf), total
+
+pkg_name = re.sub(r"-\d+$", "", base_name)
+apk_path = None
+xml_path = "/data/system/packages.xml"
+if os.path.isfile(xml_path):
+    try:
+        xml_txt = open(xml_path, "r", errors="ignore").read()
+        for m in re.finditer(r"<package\s+[^>]*>", xml_txt):
+            tag = m.group(0)
+            np_m = re.search(r'nativeLibraryPath="([^"]+)"', tag)
+            if np_m and np_m.group(1) == libdir:
+                nm_m = re.search(r'name="([^"]+)"', tag)
+                cp_m = re.search(r'codePath="([^"]+)"', tag)
+                if nm_m:
+                    pkg_name = nm_m.group(1)
+                if cp_m:
+                    cp = cp_m.group(1)
+                    if os.path.isfile(cp):
+                        apk_path = cp
+                    elif os.path.isdir(cp) and os.path.isfile(os.path.join(cp, "base.apk")):
+                        apk_path = os.path.join(cp, "base.apk")
+                break
+    except Exception:
+        pass
+if not apk_path:
+    cand = "/data/app/" + base_name + ".apk"
+    if os.path.isfile(cand):
+        apk_path = cand
+
+ref_path = os.path.join(libdir, "libcrypto.so")
+if not os.path.isfile(ref_path):
+    ref_path = os.path.join(libdir, "libssl.so")
+st = os.stat(ref_path)
+uid, gid = st.st_uid, st.st_gid
+
+if apk_path and os.path.isfile(apk_path):
+    try:
+        zf = zipfile.ZipFile(apk_path, "r")
+        try:
+            names = zf.namelist()
+            prefix = "lib/armeabi-v7a/"
+            if not any(n.startswith(prefix) for n in names):
+                prefix = "lib/armeabi/"
+            apk_sos = {}
+            for n in names:
+                if n.startswith(prefix) and n.endswith(".so"):
+                    bn = os.path.basename(n)
+                    if bn:
+                        apk_sos[bn] = n
+            if apk_sos:
+                cur_sos = [f for f in os.listdir(libdir) if f.endswith(".so")]
+                has_extra = any(f not in apk_sos for f in cur_sos)
+                if has_extra:
+                    for bn, zname in apk_sos.items():
+                        write_atomic(os.path.join(libdir, bn), zf.read(zname), uid, gid)
+        finally:
+            zf.close()
+    except Exception:
+        pass
+
+has_crypto = os.path.isfile(os.path.join(libdir, "libcrypto.so"))
+has_ssl = os.path.isfile(os.path.join(libdir, "libssl.so"))
+repls = []
+if has_crypto:
+    repls.append((b"\x00libcrypto.so\x00", b"\x00libndcrpt.so\x00"))
+if has_ssl:
+    repls.append((b"\x00libssl.so\x00", b"\x00libnds.so\x00"))
+
+if os.path.exists(cache_dir):
+    shutil.rmtree(cache_dir)
+os.makedirs(cache_dir)
+os.chmod(cache_dir, 0o755)
+
+patched = []
+consumers = []
+for fn in sorted(os.listdir(libdir)):
+    if not fn.endswith(".so") or fn in ("libndcrpt.so", "libnds.so"):
+        continue
+    full = os.path.join(libdir, fn)
+    if not os.path.isfile(full):
+        continue
+    raw = open(full, "rb").read()
+    res, cnt = patch_dynstr(raw, repls)
+    if res is None:
+        continue
+    if fn == "libcrypto.so":
+        out_name = "libndcrpt.so"
+    elif fn == "libssl.so":
+        out_name = "libnds.so"
+    else:
+        out_name = fn
+        consumers.append(out_name)
+    write_atomic(os.path.join(cache_dir, out_name), res)
+    write_atomic(os.path.join(libdir, out_name), res, uid, gid)
+    patched.append(out_name)
+
+check_target = consumers[0] if consumers else (patched[0] if patched else "NONE")
+tf = open(os.path.join(cache_dir, ".check_target"), "w")
+tf.write(check_target + "\n")
+tf.close()
+
+for sub in (
+    os.path.join("/data/data", pkg_name, "cache", ".nrelro"),
+    os.path.join("/data/data", pkg_name, "app_recovery_lib"),
+):
+    if os.path.isdir(sub):
+        for fn in patched:
+            fp = os.path.join(sub, fn)
+            if os.path.isfile(fp):
+                try:
+                    os.remove(fp)
+                except OSError:
+                    pass
+NDAPPSSL
+        /proc/boot/pathtrust "!$asi_ps" >/dev/null 2>&1 || true
+        mkdir -p "$asi_root" 2>/dev/null || true
+        if PYTHONHOME="$asi_ph" "$asi_py" "$asi_ps" "$asi_d" "$asi_c" >/dev/null 2>&1 && [ -f "$asi_c/.check_target" ]; then
+            asi_cf=""; IFS= read -r asi_cf < "$asi_c/.check_target" 2>/dev/null || asi_cf="NONE"
+            rm -f "$asi_c/.check_target"
+            asi_ck=""
+            [ -n "$asi_cf" ] && [ "$asi_cf" != "NONE" ] && [ -f "$asi_c/$asi_cf" ] && asi_ck=$(ck "$asi_c/$asi_cf")
+            { echo "$asi_k"; echo "${asi_cf:-NONE}"; echo "$asi_ck"; } > "$asi_c/.stamp"
+            [ -n "$asi_cf" ] && [ "$asi_cf" != "NONE" ] && hist appssl "isolated bundled OpenSSL in $asi_b (check: $asi_cf)"
+        fi
+        rm -f "$asi_ps"
     done
-    hist wx_ssl "restored $wx_c patched WeChat 8.0.42 libs after PM scan"
+    return 0
 }
-ready() { /sbin/sysctl -w net.inet6.ip6.v6only=0 >/dev/null 2>&1 || true; wx_ssl_keep; date > $READY; chmod 644 $READY; rm -f $COREDOWN; }
+ready() { /sbin/sysctl -w net.inet6.ip6.v6only=0 >/dev/null 2>&1 || true; app_ssl_isolate; : > /dev/shmem/nd-appssl.mark; date > $READY; chmod 644 $READY; rm -f $COREDOWN; }
 # The queue's dir is created by whichever app installed newdroid (Rubus or Term49 -- different users,
 # one group), and before r50 only its owner could write it. Root opens it to the group.
 state_perms() { [ -d $STATE ] && chmod 2775 $STATE 2>/dev/null; [ -f $QUEUE ] && chmod 664 $QUEUE 2>/dev/null; }

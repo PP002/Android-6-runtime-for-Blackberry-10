@@ -895,3 +895,117 @@
  .method public readFromParcel(Landroid/os/Parcel;)V
      .registers 3
      .param p1, "source"    # Landroid/os/Parcel;
+--- a/android/content/res/Resources.smali
++++ b/android/content/res/Resources.smali
+@@ -1976,7 +1976,7 @@
+ 
+     monitor-exit v2
+ 
+-    return v1
++    goto :goto_nd_ret
+ 
+     .line 545
+     :cond_21
+@@ -2040,6 +2040,30 @@
+     .catchall {:try_start_3 .. :try_end_56} :catchall_54
+ 
+     throw v1
++
++    :goto_nd_ret
++    const/4 v3, 0x0
++
++    cmpg-float v3, v1, v3
++
++    if-gtz v3, :cond_nd_ok
++
++    const v3, 0x105000c
++
++    if-ne p1, v3, :cond_nd_ok
++
++    invoke-static {}, Landroid/os/Process;->myUid()I
++
++    move-result v3
++
++    const/16 v4, 0x2710
++
++    if-lt v3, v4, :cond_nd_ok
++
++    const/high16 v1, 0x3f800000    # 1.0f
++
++    :cond_nd_ok
++    return v1
+ .end method
+ 
+ .method public getDimensionPixelOffset(I)I
+@@ -2098,7 +2122,7 @@
+ 
+     monitor-exit v2
+ 
+-    return v1
++    goto :goto_nd_ret
+ 
+     .line 581
+     :cond_21
+@@ -2162,6 +2186,26 @@
+     .catchall {:try_start_3 .. :try_end_56} :catchall_54
+ 
+     throw v1
++
++    :goto_nd_ret
++    if-gtz v1, :cond_nd_ok
++
++    const v3, 0x105000c
++
++    if-ne p1, v3, :cond_nd_ok
++
++    invoke-static {}, Landroid/os/Process;->myUid()I
++
++    move-result v3
++
++    const/16 v4, 0x2710
++
++    if-lt v3, v4, :cond_nd_ok
++
++    const/4 v1, 0x1
++
++    :cond_nd_ok
++    return v1
+ .end method
+ 
+ .method public getDimensionPixelSize(I)I
+@@ -2220,7 +2264,7 @@
+ 
+     monitor-exit v2
+ 
+-    return v1
++    goto :goto_nd_ret
+ 
+     .line 618
+     :cond_21
+@@ -2284,6 +2328,26 @@
+     .catchall {:try_start_3 .. :try_end_56} :catchall_54
+ 
+     throw v1
++
++    :goto_nd_ret
++    if-gtz v1, :cond_nd_ok
++
++    const v3, 0x105000c
++
++    if-ne p1, v3, :cond_nd_ok
++
++    invoke-static {}, Landroid/os/Process;->myUid()I
++
++    move-result v3
++
++    const/16 v4, 0x2710
++
++    if-lt v3, v4, :cond_nd_ok
++
++    const/4 v1, 0x1
++
++    :cond_nd_ok
++    return v1
+ .end method
+ 
+ .method public getDisplayMetrics()Landroid/util/DisplayMetrics;
