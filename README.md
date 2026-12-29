@@ -57,8 +57,14 @@ Merged, patched Android 6.0 (API 23) runtime package (`v13`) for **rooted BlackB
 ### Option 1: Remote SSH from a Computer
 
 ```sh
+# From the merged release tarball:
 tar xzf bb10-android6-runtime-v13-merged.tar.gz
 cd bb10-android6-runtime-v13
+
+# Or clone the source repository (scripts/patches/docs only; supply your built runtime/payload.zip):
+# git clone https://github.com/PP002/Android-6-runtime-for-Blackberry-10.git
+# cd Android-6-runtime-for-Blackberry-10
+
 chmod +x deploy.sh
 
 # With SSH key
