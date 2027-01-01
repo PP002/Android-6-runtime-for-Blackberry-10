@@ -112,13 +112,9 @@ Merged, patched Android 6.0 (API 23) runtime package (`v14`) for **rooted BlackB
 ### Option 1: Remote SSH from a Computer
 
 ```sh
-# From the merged release tarball:
-tar xzf bb10-android6-runtime-v14-merged.tar.gz
-cd bb10-android6-runtime-v14
-
-# Or clone the source repository (scripts/patches/docs only; supply your built runtime/payload.zip):
-# git clone https://github.com/PP002/Android-6-runtime-for-Blackberry-10.git
-# cd Android-6-runtime-for-Blackberry-10
+# Clone the source repository (scripts/patches/docs only; place your built payload.zip and webview.tar.gz in runtime/):
+git clone https://github.com/PP002/Android-6-runtime-for-Blackberry-10.git
+cd Android-6-runtime-for-Blackberry-10
 
 chmod +x deploy.sh
 
@@ -134,37 +130,27 @@ chmod +x deploy.sh
 
 ### Option 2: On-Device Install (BlackBerry 10 QNX / Term49 / Non-Root SSH)
 
-Stock BlackBerry 10 QNX has no `gzip` binary for `tar xzf`, and has no `id` binary (`deploy.sh` falls back to `pidin -p $$ -F '%U'` and root writability checks). Unpack with Python 3.2 as the normal user (`$`) and run `sh deploy.sh`:
+Stock BlackBerry 10 QNX has no `id` binary (`deploy.sh` falls back to `pidin -p $$ -F '%U'` and root writability checks). Copy the prepared repository directory (with your built `runtime/payload.zip` and `runtime/webview.tar.gz`) to `/accounts/1000/shared/downloads/Android-6-runtime-for-Blackberry-10` and run `sh deploy.sh`:
 
 ```sh
-cd /accounts/1000/shared/downloads
-PYTHONHOME=/base/usr /base/usr/bin/python3.2 -c "import tarfile; tarfile.open('bb10-android6-runtime-v14-merged.tar.gz').extractall()"
-cd bb10-android6-runtime-v14
+cd /accounts/1000/shared/downloads/Android-6-runtime-for-Blackberry-10
 sh deploy.sh
 ```
 
 When run from a non-root shell (`$` / Term49), `deploy.sh` automatically:
-1. Installs minimal `apk` + `bb10-rootd` (`sudo`) via the bundled `install-sudo.sh` if `sudo` is not present yet (on **AutoRoot v2/v3**, reboot once if prompted and re-run `sh deploy.sh`; **AutoRoot v4** starts immediately).
+1. Installs minimal `apk` + `bb10-rootd` (`sudo`) via `install-sudo.sh` if present and `sudo` is not installed yet (on **AutoRoot v2/v3**, reboot once if prompted and re-run `sh deploy.sh`; **AutoRoot v4** starts immediately).
 2. Re-execs itself as root via `/accounts/1000/shared/misc/apk/sudo` using its full path (required because `bb10-rootd` executes commands with working directory `/`).
 
 Manual equivalents (if you prefer explicit elevation or root SSH):
 
 ```sh
 # Via bb10-rootd sudo (non-root shell / Term49)
-cd /accounts/1000/shared/downloads/bb10-android6-runtime-v14
+cd /accounts/1000/shared/downloads/Android-6-runtime-for-Blackberry-10
 /accounts/1000/shared/misc/apk/sudo sh "$PWD/deploy.sh" --local
 
-# Or directly from a root SSH shell (#): python3.2 disables -c for euid 0, and
-# freshly unpacked scripts need pathtrust before running via sh.
-cd /accounts/1000/shared/downloads
-cat > /tmp/u.py <<'EOF'
-import tarfile
-tarfile.open('bb10-android6-runtime-v14-merged.tar.gz', 'r:gz').extractall()
-EOF
-/proc/boot/pathtrust '!/tmp/u.py' 2>/dev/null || true
-PYTHONHOME=/base/usr /base/usr/bin/python3.2 /tmp/u.py && rm -f /tmp/u.py
-/proc/boot/pathtrust '!/accounts/1000/shared/downloads/bb10-android6-runtime-v14/deploy.sh'
-sh /accounts/1000/shared/downloads/bb10-android6-runtime-v14/deploy.sh --local
+# Or directly from a root SSH shell (#): copied scripts need pathtrust before running via sh.
+/proc/boot/pathtrust '!/accounts/1000/shared/downloads/Android-6-runtime-for-Blackberry-10/deploy.sh'
+sh /accounts/1000/shared/downloads/Android-6-runtime-for-Blackberry-10/deploy.sh --local
 ```
 
 When `bb10-rootd` is present, `deploy.sh` installs the boot hook to `/accounts/1000/shared/misc/apk/rootd/boot.d/50-newdroid.sh`; on AutoRoot root-SSH-only devices without `bb10-rootd`, it falls back to `/var/addons/bb10-newdroid/init/start.sh` and runs `pathtrust` automatically.
