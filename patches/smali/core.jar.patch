@@ -1,3 +1,4 @@
+diff -ruN core_v14_work/core_orig/dalvik/system/BaseDexClassLoader.smali core_v14_work/core_mod/dalvik/system/BaseDexClassLoader.smali
 --- a/dalvik/system/BaseDexClassLoader.smali
 +++ b/dalvik/system/BaseDexClassLoader.smali
 @@ -164,64 +164,109 @@
@@ -10,99 +11,80 @@
      .prologue
      .line 119
 -    new-instance v4, Ljava/lang/StringBuilder;
--
--    invoke-direct {v4}, Ljava/lang/StringBuilder;-><init>()V
 +    new-instance v2, Ljava/lang/StringBuilder;
-+
+ 
+-    invoke-direct {v4}, Ljava/lang/StringBuilder;-><init>()V
 +    invoke-direct {v2}, Ljava/lang/StringBuilder;-><init>()V
  
      .line 120
 -    .local v4, "result":Ljava/lang/StringBuilder;
 -    iget-object v5, p0, Ldalvik/system/BaseDexClassLoader;->pathList:Ldalvik/system/DexPathList;
--
++    .local v2, "result":Ljava/lang/StringBuilder;
++    iget-object v3, p0, Ldalvik/system/BaseDexClassLoader;->pathList:Ldalvik/system/DexPathList;
+ 
 -    invoke-virtual {v5}, Ldalvik/system/DexPathList;->getNativeLibraryDirectories()[Ljava/io/File;
--
--    move-result-object v0
--
++    invoke-virtual {v3}, Ldalvik/system/DexPathList;->getNativeLibraryDirectories()Ljava/util/List;
+ 
+     move-result-object v0
+ 
 -    .local v0, "arr$":[Ljava/io/File;
 -    array-length v3, v0
--
++    if-eqz v0, :cond_2e
+ 
 -    .local v3, "len$":I
 -    const/4 v2, 0x0
--
++    invoke-interface {v0}, Ljava/util/List;->iterator()Ljava/util/Iterator;
+ 
 -    .local v2, "i$":I
 -    :goto_d
 -    if-ge v2, v3, :cond_22
--
++    move-result-object v1
+ 
 -    aget-object v1, v0, v2
--
++    :cond_11
++    :goto_11
++    invoke-interface {v1}, Ljava/util/Iterator;->hasNext()Z
+ 
 -    .line 121
 -    .local v1, "directory":Ljava/io/File;
 -    invoke-virtual {v4}, Ljava/lang/StringBuilder;->length()I
--
++    move-result v3
+ 
 -    move-result v5
--
++    if-eqz v3, :cond_2e
+ 
 -    if-lez v5, :cond_1c
--
++    invoke-interface {v1}, Ljava/util/Iterator;->next()Ljava/lang/Object;
+ 
 -    .line 122
 -    const/16 v5, 0x3a
--
++    move-result-object v3
+ 
 -    invoke-virtual {v4, v5}, Ljava/lang/StringBuilder;->append(C)Ljava/lang/StringBuilder;
--
++    check-cast v3, Ljava/io/File;
+ 
 -    .line 124
 -    :cond_1c
 -    invoke-virtual {v4, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/Object;)Ljava/lang/StringBuilder;
--
++    if-eqz v3, :cond_11
+ 
 -    .line 120
 -    add-int/lit8 v2, v2, 0x1
--
++    invoke-virtual {v2}, Ljava/lang/StringBuilder;->length()I
+ 
 -    goto :goto_d
--
++    move-result v4
+ 
 -    .line 126
 -    .end local v1    # "directory":Ljava/io/File;
 -    :cond_22
 -    invoke-virtual {v4}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
--
--    move-result-object v5
--
--    return-object v5
-+    .local v2, "result":Ljava/lang/StringBuilder;
-+    iget-object v3, p0, Ldalvik/system/BaseDexClassLoader;->pathList:Ldalvik/system/DexPathList;
-+
-+    invoke-virtual {v3}, Ldalvik/system/DexPathList;->getNativeLibraryDirectories()Ljava/util/List;
-+
-+    move-result-object v0
-+
-+    if-eqz v0, :cond_2e
-+
-+    invoke-interface {v0}, Ljava/util/List;->iterator()Ljava/util/Iterator;
-+
-+    move-result-object v1
-+
-+    :cond_11
-+    :goto_11
-+    invoke-interface {v1}, Ljava/util/Iterator;->hasNext()Z
-+
-+    move-result v3
-+
-+    if-eqz v3, :cond_2e
-+
-+    invoke-interface {v1}, Ljava/util/Iterator;->next()Ljava/lang/Object;
-+
-+    move-result-object v3
-+
-+    check-cast v3, Ljava/io/File;
-+
-+    if-eqz v3, :cond_11
-+
-+    invoke-virtual {v2}, Ljava/lang/StringBuilder;->length()I
-+
-+    move-result v4
-+
 +    if-lez v4, :cond_2a
-+
+ 
+-    move-result-object v5
 +    const/16 v4, 0x3a
-+
+ 
+-    return-object v5
 +    invoke-virtual {v2, v4}, Ljava/lang/StringBuilder;->append(C)Ljava/lang/StringBuilder;
 +
 +    :cond_2a
@@ -163,6 +145,7 @@
  .end method
  
  .method protected declared-synchronized getPackage(Ljava/lang/String;)Ljava/lang/Package;
+diff -ruN core_v14_work/core_orig/dalvik/system/DexPathList$Element.smali core_v14_work/core_mod/dalvik/system/DexPathList$Element.smali
 --- a/dalvik/system/DexPathList$Element.smali
 +++ b/dalvik/system/DexPathList$Element.smali
 @@ -69,6 +69,41 @@
@@ -207,15 +190,16 @@
  .method public findResource(Ljava/lang/String;)Ljava/net/URL;
      .registers 7
      .param p1, "name"    # Ljava/lang/String;
+diff -ruN core_v14_work/core_orig/dalvik/system/DexPathList.smali core_v14_work/core_mod/dalvik/system/DexPathList.smali
 --- a/dalvik/system/DexPathList.smali
 +++ b/dalvik/system/DexPathList.smali
-@@ -26,7 +26,31 @@
+@@ -26,9 +26,33 @@
  
  .field private final dexElements:[Ldalvik/system/DexPathList$Element;
  
 -.field private final nativeLibraryDirectories:[Ljava/io/File;
 +.field private final dexElementsSuppressedExceptions:[Ljava/io/IOException;
-+
+ 
 +.field private final nativeLibraryDirectories:Ljava/util/List;
 +    .annotation system Ldalvik/annotation/Signature;
 +        value = {
@@ -226,7 +210,7 @@
 +        }
 +    .end annotation
 +.end field
-+
+ 
 +.field private final nativeLibraryPathElements:[Ldalvik/system/DexPathList$Element;
 +
 +.field private final systemNativeLibraryDirectories:Ljava/util/List;
@@ -239,21 +223,19 @@
 +        }
 +    .end annotation
 +.end field
- 
- 
++
++
  # direct methods
-@@ -157,12 +181,53 @@
+ .method public constructor <init>(Ljava/lang/ClassLoader;Ljava/lang/String;Ljava/lang/String;Ljava/io/File;)V
+     .registers 8
+@@ -157,13 +181,54 @@
  
      iput-object v0, p0, Ldalvik/system/DexPathList;->dexElements:[Ldalvik/system/DexPathList$Element;
  
 -    .line 107
 -    invoke-static {p3}, Ldalvik/system/DexPathList;->splitLibraryPath(Ljava/lang/String;)[Ljava/io/File;
--
--    move-result-object v0
--
--    iput-object v0, p0, Ldalvik/system/DexPathList;->nativeLibraryDirectories:[Ljava/io/File;
 +    const/4 v0, 0x0
-+
+ 
 +    iput-object v0, p0, Ldalvik/system/DexPathList;->dexElementsSuppressedExceptions:[Ljava/io/IOException;
 +
 +    const/4 v1, 0x0
@@ -262,10 +244,11 @@
 +
 +    invoke-static {p3, v1, v2}, Ldalvik/system/DexPathList;->splitPaths(Ljava/lang/String;Ljava/lang/String;Z)Ljava/util/ArrayList;
 +
-+    move-result-object v0
-+
+     move-result-object v0
+ 
+-    iput-object v0, p0, Ldalvik/system/DexPathList;->nativeLibraryDirectories:[Ljava/io/File;
 +    iput-object v0, p0, Ldalvik/system/DexPathList;->nativeLibraryDirectories:Ljava/util/List;
-+
+ 
 +    const-string v1, "java.library.path"
 +
 +    const-string v2, "."
@@ -299,15 +282,14 @@
 +    move-result-object v0
 +
 +    iput-object v0, p0, Ldalvik/system/DexPathList;->nativeLibraryPathElements:[Ldalvik/system/DexPathList$Element;
- 
++
      .line 108
      return-void
-@@ -505,6 +570,117 @@
-     move-result-object v0
- 
+ .end method
+@@ -507,6 +572,117 @@
      return-object v0
-+.end method
-+
+ .end method
+ 
 +.method private static makePathElements(Ljava/util/List;Ljava/io/File;Ljava/util/List;)[Ldalvik/system/DexPathList$Element;
 +    .registers 10
 +    .param p1, "optimizedDirectory"    # Ljava/io/File;
@@ -417,9 +399,11 @@
 +    check-cast v1, [Ldalvik/system/DexPathList$Element;
 +
 +    return-object v1
- .end method
- 
++.end method
++
  .method private static optimizedPathFor(Ljava/io/File;Ljava/io/File;)Ljava/lang/String;
+     .registers 8
+     .param p0, "path"    # Ljava/io/File;
 @@ -892,7 +1068,7 @@
  .end method
  
@@ -434,10 +418,9 @@
      .line 383
      .local v2, "fileName":Ljava/lang/String;
 -    iget-object v0, p0, Ldalvik/system/DexPathList;->nativeLibraryDirectories:[Ljava/io/File;
--
--    .local v0, "arr$":[Ljava/io/File;
 +    iget-object v0, p0, Ldalvik/system/DexPathList;->nativeLibraryPathElements:[Ldalvik/system/DexPathList$Element;
-+
+ 
+-    .local v0, "arr$":[Ljava/io/File;
 +    if-eqz v0, :cond_1a
 +
      array-length v4, v0
@@ -456,18 +439,14 @@
 -    .line 384
 -    .local v1, "directory":Ljava/io/File;
 -    new-instance v6, Ljava/io/File;
--
--    invoke-direct {v6, v1, v2}, Ljava/io/File;-><init>(Ljava/io/File;Ljava/lang/String;)V
--
--    invoke-virtual {v6}, Ljava/io/File;->getPath()Ljava/lang/String;
 +    if-eqz v1, :cond_17
-+
+ 
+-    invoke-direct {v6, v1, v2}, Ljava/io/File;-><init>(Ljava/io/File;Ljava/lang/String;)V
 +    invoke-virtual {v1, v2}, Ldalvik/system/DexPathList$Element;->findNativeLibrary(Ljava/lang/String;)Ljava/lang/String;
  
-     move-result-object v5
+-    invoke-virtual {v6}, Ljava/io/File;->getPath()Ljava/lang/String;
++    move-result-object v5
  
--    .line 385
--    .local v5, "path":Ljava/lang/String;
 +    if-eqz v5, :cond_17
 +
 +    return-object v5
@@ -507,22 +486,22 @@
 +
 +    invoke-virtual {v3}, Ljava/io/File;->getPath()Ljava/lang/String;
 +
-+    move-result-object v5
-+
+     move-result-object v5
+ 
+-    .line 385
+-    .local v5, "path":Ljava/lang/String;
      invoke-static {v5}, Llibcore/io/IoUtils;->canOpenReadOnly(Ljava/lang/String;)Z
  
 -    move-result v6
--
++    move-result v3
+ 
 -    if-eqz v6, :cond_1c
--
++    if-eqz v3, :cond_22
+ 
 -    .line 389
 -    .end local v1    # "directory":Ljava/io/File;
 -    .end local v5    # "path":Ljava/lang/String;
 -    :goto_1b
-+    move-result v3
-+
-+    if-eqz v3, :cond_22
-+
      return-object v5
  
 -    .line 383
@@ -545,7 +524,7 @@
  .end method
  
  .method public findResource(Ljava/lang/String;)Ljava/net/URL;
-@@ -1078,12 +1273,39 @@
+@@ -1078,16 +1273,43 @@
      return-object v6
  .end method
  
@@ -566,10 +545,10 @@
      .line 119
 -    iget-object v0, p0, Ldalvik/system/DexPathList;->nativeLibraryDirectories:[Ljava/io/File;
 +    iget-object v0, p0, Ldalvik/system/DexPathList;->nativeLibraryDirectories:Ljava/util/List;
-+
-+    return-object v0
-+.end method
-+
+ 
+     return-object v0
+ .end method
+ 
 +.method public getSystemNativeLibraryDirectories()Ljava/util/List;
 +    .registers 2
 +    .annotation system Ldalvik/annotation/Signature;
@@ -584,39 +563,244 @@
 +
 +    .prologue
 +    iget-object v0, p0, Ldalvik/system/DexPathList;->systemNativeLibraryDirectories:Ljava/util/List;
++
++    return-object v0
++.end method
++
+ .method public toString()Ljava/lang/String;
+     .registers 3
  
-     return-object v0
- .end method
-@@ -1119,22 +1341,18 @@
+@@ -1119,13 +1341,9 @@
  
      move-result-object v0
  
 -    iget-object v1, p0, Ldalvik/system/DexPathList;->nativeLibraryDirectories:[Ljava/io/File;
--
++    iget-object v1, p0, Ldalvik/system/DexPathList;->nativeLibraryDirectories:Ljava/util/List;
+ 
 -    invoke-static {v1}, Ljava/util/Arrays;->toString([Ljava/lang/Object;)Ljava/lang/String;
 -
 -    move-result-object v1
-+    iget-object v1, p0, Ldalvik/system/DexPathList;->nativeLibraryDirectories:Ljava/util/List;
-+
-+    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/Object;)Ljava/lang/StringBuilder;
-+
-+    move-result-object v0
-+
-+    const-string v1, "]"
- 
-     invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
- 
-     move-result-object v0
- 
--    const-string v1, "]"
 -
 -    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
--
--    move-result-object v0
--
-     invoke-virtual {v0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
++    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/Object;)Ljava/lang/StringBuilder;
  
      move-result-object v0
+ 
+diff -ruN core_v14_work/core_orig/java/lang/Thread.smali core_v14_work/core_mod/java/lang/Thread.smali
+--- a/java/lang/Thread.smali
++++ b/java/lang/Thread.smali
+@@ -58,6 +58,8 @@
+ 
+ .field volatile name:Ljava/lang/String;
+ 
++.field private volatile nativePeer:J
++
+ .field private parkBlocker:Ljava/lang/Object;
+ 
+ .field private parkState:I
+@@ -1311,23 +1313,32 @@
+ .end method
+ 
+ .method public final isAlive()Z
+-    .registers 2
++    .registers 6
+ 
+     .prologue
+     .line 700
+     iget-object v0, p0, Ljava/lang/Thread;->vmThread:Ljava/lang/VMThread;
+ 
+-    if-eqz v0, :cond_6
++    if-nez v0, :cond_e
+ 
++    iget-wide v0, p0, Ljava/lang/Thread;->nativePeer:J
++
++    const-wide/16 v2, 0x0
++
++    cmp-long v4, v0, v2
++
++    if-eqz v4, :cond_10
++
++    :cond_e
+     const/4 v0, 0x1
+ 
+-    :goto_5
++    :goto_f
+     return v0
+ 
+-    :cond_6
++    :cond_10
+     const/4 v0, 0x0
+ 
+-    goto :goto_5
++    goto :goto_f
+ .end method
+ 
+ .method public final isDaemon()Z
+diff -ruN core_v14_work/core_orig/java/net/HttpURLConnection.smali core_v14_work/core_mod/java/net/HttpURLConnection.smali
+--- a/java/net/HttpURLConnection.smali
++++ b/java/net/HttpURLConnection.smali
+@@ -89,6 +89,8 @@
+ 
+ .field protected fixedContentLength:I
+ 
++.field protected fixedContentLengthLong:J
++
+ .field protected instanceFollowRedirects:Z
+ 
+ .field protected method:Ljava/lang/String;
+@@ -187,6 +189,10 @@
+     .line 319
+     iput v1, p0, Ljava/net/HttpURLConnection;->fixedContentLength:I
+ 
++    const-wide/16 v0, -0x1
++
++    iput-wide v0, p0, Ljava/net/HttpURLConnection;->fixedContentLengthLong:J
++
+     .line 523
+     return-void
+ .end method
+@@ -470,7 +476,7 @@
+ .end method
+ 
+ .method public setChunkedStreamingMode(I)V
+-    .registers 4
++    .registers 7
+     .param p1, "chunkLength"    # I
+ 
+     .prologue
+@@ -492,9 +498,18 @@
+     :cond_c
+     iget v0, p0, Ljava/net/HttpURLConnection;->fixedContentLength:I
+ 
+-    if-ltz v0, :cond_18
++    if-gez v0, :cond_1a
+ 
++    iget-wide v0, p0, Ljava/net/HttpURLConnection;->fixedContentLengthLong:J
++
++    const-wide/16 v2, 0x0
++
++    cmp-long v4, v0, v2
++
++    if-ltz v4, :cond_22
++
+     .line 787
++    :cond_1a
+     new-instance v0, Ljava/lang/IllegalStateException;
+ 
+     const-string v1, "Already in fixed-length mode"
+@@ -504,8 +519,8 @@
+     throw v0
+ 
+     .line 789
+-    :cond_18
+-    if-gtz p1, :cond_1f
++    :cond_22
++    if-gtz p1, :cond_29
+ 
+     .line 790
+     const/16 v0, 0x400
+@@ -513,14 +528,14 @@
+     iput v0, p0, Ljava/net/HttpURLConnection;->chunkLength:I
+ 
+     .line 794
+-    :goto_1e
++    :goto_28
+     return-void
+ 
+     .line 792
+-    :cond_1f
++    :cond_29
+     iput p1, p0, Ljava/net/HttpURLConnection;->chunkLength:I
+ 
+-    goto :goto_1e
++    goto :goto_28
+ .end method
+ 
+ .method public setFixedLengthStreamingMode(I)V
+@@ -574,14 +589,81 @@
+     :cond_22
+     iput p1, p0, Ljava/net/HttpURLConnection;->fixedContentLength:I
+ 
++    int-to-long v0, p1
++
++    iput-wide v0, p0, Ljava/net/HttpURLConnection;->fixedContentLengthLong:J
++
+     .line 763
+     return-void
+ .end method
+ 
+ .method public setFixedLengthStreamingMode(J)V
+-    .registers 3
++    .registers 7
++    .param p1, "contentLength"    # J
+ 
++    .prologue
++    iget-boolean v0, p0, Ljava/net/URLConnection;->connected:Z
++
++    if-eqz v0, :cond_c
++
++    new-instance v0, Ljava/lang/IllegalStateException;
++
++    const-string v1, "Already connected"
++
++    invoke-direct {v0, v1}, Ljava/lang/IllegalStateException;-><init>(Ljava/lang/String;)V
++
++    throw v0
++
++    :cond_c
++    iget v0, p0, Ljava/net/HttpURLConnection;->chunkLength:I
++
++    if-lez v0, :cond_18
++
++    new-instance v0, Ljava/lang/IllegalStateException;
++
++    const-string v1, "Already in chunked mode"
++
++    invoke-direct {v0, v1}, Ljava/lang/IllegalStateException;-><init>(Ljava/lang/String;)V
++
++    throw v0
++
++    :cond_18
++    const-wide/16 v0, 0x0
++
++    cmp-long v2, p1, v0
++
++    if-gez v2, :cond_26
++
++    new-instance v0, Ljava/lang/IllegalArgumentException;
++
++    const-string v1, "contentLength < 0"
++
++    invoke-direct {v0, v1}, Ljava/lang/IllegalArgumentException;-><init>(Ljava/lang/String;)V
++
++    throw v0
++
++    :cond_26
++    iput-wide p1, p0, Ljava/net/HttpURLConnection;->fixedContentLengthLong:J
++
++    const-wide/32 v0, 0x7fffffff
++
++    cmp-long v2, p1, v0
++
++    if-gtz v2, :cond_35
++
++    long-to-int v0, p1
++
++    iput v0, p0, Ljava/net/HttpURLConnection;->fixedContentLength:I
++
++    :goto_34
+     return-void
++
++    :cond_35
++    const/4 v0, -0x1
++
++    iput v0, p0, Ljava/net/HttpURLConnection;->fixedContentLength:I
++
++    goto :goto_34
+ .end method
+ 
+ .method public setInstanceFollowRedirects(Z)V
+diff -ruN core_v14_work/core_orig/java/nio/ByteBuffer.smali core_v14_work/core_mod/java/nio/ByteBuffer.smali
 --- a/java/nio/ByteBuffer.smali
 +++ b/java/nio/ByteBuffer.smali
 @@ -18,6 +18,12 @@
@@ -868,6 +1052,66 @@
  .end method
  
  .method public static wrap([B)Ljava/nio/ByteBuffer;
+diff -ruN core_v14_work/core_orig/java/util/ResourceBundle.smali core_v14_work/core_mod/java/util/ResourceBundle.smali
+--- a/java/util/ResourceBundle.smali
++++ b/java/util/ResourceBundle.smali
+@@ -124,10 +124,27 @@
+ 
+     move-result-object v1
+ 
++    monitor-enter v0
++
++    :try_start_7
+     invoke-virtual {v0, v1}, Ljava/util/WeakHashMap;->remove(Ljava/lang/Object;)Ljava/lang/Object;
+ 
++    monitor-exit v0
++    :try_end_b
++    .catchall {:try_start_7 .. :try_end_b} :catchall_c
++
+     .line 611
+     return-void
++
++    :catchall_c
++    move-exception v1
++
++    :try_start_d
++    monitor-exit v0
++    :try_end_e
++    .catchall {:try_start_d .. :try_end_e} :catchall_c
++
++    throw v1
+ .end method
+ 
+ .method public static clearCache(Ljava/lang/ClassLoader;)V
+@@ -151,10 +168,27 @@
+     :cond_a
+     sget-object v0, Ljava/util/ResourceBundle;->cache:Ljava/util/WeakHashMap;
+ 
++    monitor-enter v0
++
++    :try_start_d
+     invoke-virtual {v0, p0}, Ljava/util/WeakHashMap;->remove(Ljava/lang/Object;)Ljava/lang/Object;
+ 
++    monitor-exit v0
++    :try_end_11
++    .catchall {:try_start_d .. :try_end_11} :catchall_12
++
+     .line 618
+     return-void
++
++    :catchall_12
++    move-exception v1
++
++    :try_start_13
++    monitor-exit v0
++    :try_end_14
++    .catchall {:try_start_13 .. :try_end_14} :catchall_12
++
++    throw v1
+ .end method
+ 
+ .method public static getBundle(Ljava/lang/String;)Ljava/util/ResourceBundle;
+diff -ruN core_v14_work/core_orig/libcore/net/url/JarURLConnectionImpl.smali core_v14_work/core_mod/libcore/net/url/JarURLConnectionImpl.smali
 --- a/libcore/net/url/JarURLConnectionImpl.smali
 +++ b/libcore/net/url/JarURLConnectionImpl.smali
 @@ -619,25 +619,40 @@
@@ -933,3 +1177,69 @@
  .end method
  
  .method public getJarEntry()Ljava/util/jar/JarEntry;
+diff -ruN core_v14_work/core_orig/org/apache/harmony/lang/annotation/AnnotationFactory.smali core_v14_work/core_mod/org/apache/harmony/lang/annotation/AnnotationFactory.smali
+--- a/org/apache/harmony/lang/annotation/AnnotationFactory.smali
++++ b/org/apache/harmony/lang/annotation/AnnotationFactory.smali
+@@ -244,12 +244,19 @@
+     .local p0, "annotationType":Ljava/lang/Class;, "Ljava/lang/Class<+Ljava/lang/annotation/Annotation;>;"
+     sget-object v10, Lorg/apache/harmony/lang/annotation/AnnotationFactory;->cache:Ljava/util/Map;
+ 
++    monitor-enter v10
++
++    :try_start_3
+     invoke-interface {v10, p0}, Ljava/util/Map;->get(Ljava/lang/Object;)Ljava/lang/Object;
+ 
+     move-result-object v1
+ 
+     check-cast v1, [Lorg/apache/harmony/lang/annotation/AnnotationMember;
+ 
++    monitor-exit v10
++    :try_end_a
++    .catchall {:try_start_3 .. :try_end_a} :catchall_70
++
+     .line 63
+     .local v1, "desc":[Lorg/apache/harmony/lang/annotation/AnnotationMember;
+     if-nez v1, :cond_62
+@@ -379,8 +386,15 @@
+     :cond_5d
+     sget-object v10, Lorg/apache/harmony/lang/annotation/AnnotationFactory;->cache:Ljava/util/Map;
+ 
++    monitor-enter v10
++
++    :try_start_60
+     invoke-interface {v10, p0, v1}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+ 
++    monitor-exit v10
++    :try_end_64
++    .catchall {:try_start_60 .. :try_end_64} :catchall_6a
++
+     .line 84
+     .end local v0    # "arr$":[Ljava/lang/reflect/Method;
+     .end local v3    # "i$":I
+@@ -389,6 +403,26 @@
+     .end local v6    # "m":[Ljava/lang/reflect/Method;
+     :cond_62
+     return-object v1
++
++    :catchall_6a
++    move-exception v11
++
++    :try_start_6b
++    monitor-exit v10
++    :try_end_6c
++    .catchall {:try_start_6b .. :try_end_6c} :catchall_6a
++
++    throw v11
++
++    :catchall_70
++    move-exception v11
++
++    :try_start_71
++    monitor-exit v10
++    :try_end_72
++    .catchall {:try_start_71 .. :try_end_72} :catchall_70
++
++    throw v11
+ .end method
+ 
+ .method private readObject(Ljava/io/ObjectInputStream;)V

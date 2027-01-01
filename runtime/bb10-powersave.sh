@@ -21,7 +21,7 @@ TRIM_PIDFILE=/tmp/bb10-powersave-trim.pid
 LOGFILE=/tmp/bb10-powersave.log
 TRIM_CONF=/accounts/devuser/rootdata/nd-idle-trim.conf
 LCD_PPS=/pps/services/backlight/display0/state
-DEFAULT_TRIM_PKG="com.tencent.mm"
+DEFAULT_TRIM_PKG=""
 
 if [ "$1" != "run" ]; then
     exec /bin/on -d /bin/sh "$BASE/init/start.sh" run </dev/null >/dev/null 2>&1
@@ -72,6 +72,10 @@ wifi_init_filters() {
 
 wifi_screen_off() {
     wifi_ready || return 0
+    if call_or_audio_active; then
+        log "wifi screen-off skipped: call or audio active"
+        return 0
+    fi
     "$WL" -i bcm0 PM 2 >/dev/null 2>&1 || true
     "$WL" -i bcm0 bcn_li_dtim 3 >/dev/null 2>&1 || true
     "$WL" -i bcm0 pm2_sleep_ret 50 >/dev/null 2>&1 || true
@@ -112,14 +116,34 @@ lcd_is_on() {
 }
 
 call_or_audio_active() {
-    if grep -qiE 'active|calling|connected|ringing|offhook|in_call' /pps/services/phone/public/status 2>/dev/null; then
-        return 0
+    if [ -r /pps/services/phone/public/status ]; then
+        if grep -q '^phone_active:b:true' /pps/services/phone/public/status 2>/dev/null; then
+            return 0
+        fi
+        if grep '^phone_state::' /pps/services/phone/public/status 2>/dev/null | grep -qvE '^phone_state::idle([[:space:]]|$)'; then
+            return 0
+        fi
     fi
-    if grep -qiE 'call|voip|record|capture|stream.*active|playing' /pps/services/audio/audio_router_status 2>/dev/null; then
-        return 0
+    if [ -r /pps/services/audio/audio_router_status ]; then
+        if grep -E '^voiceservices\.(cellular|voip|naturalsound)\.status::' /pps/services/audio/audio_router_status 2>/dev/null | grep -qvE '::off([[:space:]]|$)'; then
+            return 0
+        fi
     fi
-    if grep -qiE 'output_active:b:true|input_active:b:true|recording:b:true' /pps/services/audio/status 2>/dev/null; then
-        return 0
+    if [ -r /pps/services/audio/voice_status ]; then
+        if grep -iE '^voice\.mode::' /pps/services/audio/voice_status 2>/dev/null | grep -qviE '::off([[:space:]]|$)'; then
+            return 0
+        fi
+    fi
+    if [ -r /pps/services/audio/status ]; then
+        if grep -E '^audio\.mode::' /pps/services/audio/status 2>/dev/null | grep -qvE '::audio([[:space:]]|$)'; then
+            return 0
+        fi
+    fi
+    if [ -x /system/bin/dumpsys ]; then
+        _au=$(LD_LIBRARY_PATH=/system/lib:/proc/boot:/lib:/usr/lib:/lib/dll /system/bin/dumpsys audio 2>/dev/null || true)
+        if echo "$_au" | grep -qE 'source:android\.os\.BinderProxy|mMode=2|mMode=3'; then
+            return 0
+        fi
     fi
     return 1
 }
@@ -176,7 +200,7 @@ cancel_trim_timer() {
 
 schedule_screen_off_actions() {
     cancel_trim_timer
-    if [ ! -f "$DATA/no_trim_idle" ]; then
+    if [ ! -f "$DATA/no_trim_idle" ] && ! call_or_audio_active; then
         trim_idle_subprocs
     fi
     (

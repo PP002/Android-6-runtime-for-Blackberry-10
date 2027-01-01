@@ -2,9 +2,10 @@
 515565383 23900 newdroid
 3422233483 2429 newdroid-fixdata.sh
 2734814372 3761 newdroid-sud.sh
-1185684462 233848 newdroid-overlay.sh
-2651977326 34847735 payload.zip
+3517597284 247268 newdroid-overlay.sh
+381044784 34856490 payload.zip
 3103438372 45087372 webview.tar.gz
-1577324310 98 vmopts.local
-4243653305 7401 subproc-reaper.sh
-2900254121 7285 bb10-powersave.sh
+2927173468 50 vmopts.local
+925223898 11269 subproc-reaper.sh
+594038979 8308 bb10-powersave.sh
+3734029644 502 nd-hosts-block.txt

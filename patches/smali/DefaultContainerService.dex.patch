@@ -1,0 +1,250 @@
+--- a/com/android/defcontainer/DefaultContainerService$1.smali
++++ b/com/android/defcontainer/DefaultContainerService$1.smali
+@@ -323,11 +323,12 @@
+     .catch Ljava/io/FileNotFoundException; {:try_start_b .. :try_end_10} :catch_12
+     .catch Ljava/io/IOException; {:try_start_b .. :try_end_10} :catch_3e
+     .catch Ljava/security/DigestException; {:try_start_b .. :try_end_10} :catch_6b
++    .catchall {:try_start_b .. :try_end_10} :catchall_nd_close
+ 
+     .line 136
+     const/4 v2, 0x1
+ 
+-    goto :goto_5
++    goto :goto_nd_close
+ 
+     .line 137
+     :catch_12
+@@ -375,7 +376,7 @@
+ 
+     invoke-static {v3, v4}, Landroid/util/Slog;->e(Ljava/lang/String;Ljava/lang/String;)I
+ 
+-    goto :goto_5
++    goto :goto_nd_close
+ 
+     .line 141
+     .end local v1    # "e":Ljava/io/FileNotFoundException;
+@@ -427,7 +428,7 @@
+     .line 144
+     const/4 v2, -0x4
+ 
+-    goto :goto_5
++    goto :goto_nd_close
+ 
+     .line 145
+     .end local v1    # "e":Ljava/io/IOException;
+@@ -479,7 +480,17 @@
+     .line 148
+     const/4 v2, -0x2
+ 
++    :goto_nd_close
++    invoke-static {v0}, Llibcore/io/IoUtils;->closeQuietly(Ljava/lang/AutoCloseable;)V
++
+     goto/16 :goto_5
++
++    :catchall_nd_close
++    move-exception v3
++
++    invoke-static {v0}, Llibcore/io/IoUtils;->closeQuietly(Ljava/lang/AutoCloseable;)V
++
++    throw v3
+ .end method
+ 
+ .method public copyResourceToContainer(Landroid/net/Uri;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZ)Ljava/lang/String;
+--- a/com/android/defcontainer/MeasurementUtils.smali
++++ b/com/android/defcontainer/MeasurementUtils.smali
+@@ -4,19 +4,6 @@
+ 
+ 
+ # direct methods
+-.method static constructor <clinit>()V
+-    .registers 1
+-
+-    .prologue
+-    .line 21
+-    const-string v0, "defcontainer_jni"
+-
+-    invoke-static {v0}, Ljava/lang/System;->loadLibrary(Ljava/lang/String;)V
+-
+-    .line 22
+-    return-void
+-.end method
+-
+ .method public constructor <init>()V
+     .registers 1
+ 
+@@ -28,17 +15,169 @@
+ .end method
+ 
+ .method public static measureDirectory(Ljava/lang/String;)J
+-    .registers 3
++    .registers 18
+     .param p0, "path"    # Ljava/lang/String;
+ 
+     .prologue
+-    .line 25
+-    invoke-static {p0}, Lcom/android/defcontainer/MeasurementUtils;->native_measureDirectory(Ljava/lang/String;)J
++    const-wide/16 v0, 0x0
+ 
+-    move-result-wide v0
++    if-nez p0, :cond_5
+ 
+     return-wide v0
+-.end method
+ 
+-.method private static native native_measureDirectory(Ljava/lang/String;)J
++    :cond_5
++    new-instance v2, Ljava/util/ArrayDeque;
++
++    invoke-direct {v2}, Ljava/util/ArrayDeque;-><init>()V
++
++    move-object/from16 v3, p0
++
++    invoke-virtual {v2, v3}, Ljava/util/ArrayDeque;->push(Ljava/lang/Object;)V
++
++    :cond_d
++    :goto_d
++    invoke-virtual {v2}, Ljava/util/ArrayDeque;->isEmpty()Z
++
++    move-result v3
++
++    if-nez v3, :cond_8f
++
++    invoke-virtual {v2}, Ljava/util/ArrayDeque;->pop()Ljava/lang/Object;
++
++    move-result-object v3
++
++    check-cast v3, Ljava/lang/String;
++
++    new-instance v4, Ljava/io/File;
++
++    invoke-direct {v4, v3}, Ljava/io/File;-><init>(Ljava/lang/String;)V
++
++    invoke-virtual {v4}, Ljava/io/File;->list()[Ljava/lang/String;
++
++    move-result-object v4
++
++    if-eqz v4, :cond_d
++
++    array-length v5, v4
++
++    const/4 v6, 0x0
++
++    :goto_26
++    if-ge v6, v5, :cond_d
++
++    aget-object v7, v4, v6
++
++    if-eqz v7, :cond_8c
++
++    const-string v8, "."
++
++    invoke-virtual {v8, v7}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
++
++    move-result v8
++
++    if-nez v8, :cond_8c
++
++    const-string v8, ".."
++
++    invoke-virtual {v8, v7}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
++
++    move-result v8
++
++    if-eqz v8, :cond_3d
++
++    goto :goto_8c
++
++    :cond_3d
++    new-instance v8, Ljava/lang/StringBuilder;
++
++    invoke-direct {v8}, Ljava/lang/StringBuilder;-><init>()V
++
++    invoke-virtual {v8, v3}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
++
++    const/16 v9, 0x2f
++
++    invoke-virtual {v8, v9}, Ljava/lang/StringBuilder;->append(C)Ljava/lang/StringBuilder;
++
++    invoke-virtual {v8, v7}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
++
++    invoke-virtual {v8}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
++
++    move-result-object v8
++
++    :try_start_51
++    sget-object v9, Llibcore/io/Libcore;->os:Llibcore/io/Os;
++
++    invoke-interface {v9, v8}, Llibcore/io/Os;->lstat(Ljava/lang/String;)Llibcore/io/StructStat;
++
++    move-result-object v9
++
++    iget-wide v10, v9, Llibcore/io/StructStat;->st_blocks:J
++
++    const-wide/16 v12, 0x200
++
++    mul-long/2addr v10, v12
++
++    const-wide/16 v14, 0x0
++
++    cmp-long v16, v10, v14
++
++    if-gtz v16, :cond_6d
++
++    iget-wide v10, v9, Llibcore/io/StructStat;->st_size:J
++
++    cmp-long v16, v10, v14
++
++    if-gez v16, :cond_6d
++
++    const-wide/16 v10, 0x0
++
++    :cond_6d
++    iget-wide v12, v9, Llibcore/io/StructStat;->st_blksize:J
++
++    cmp-long v16, v12, v14
++
++    if-lez v16, :cond_80
++
++    cmp-long v16, v10, v14
++
++    if-lez v16, :cond_80
++
++    add-long/2addr v10, v12
++
++    const-wide/16 v14, 0x1
++
++    sub-long/2addr v10, v14
++
++    div-long/2addr v10, v12
++
++    mul-long/2addr v10, v12
++
++    :cond_80
++    add-long/2addr v0, v10
++
++    iget v9, v9, Llibcore/io/StructStat;->st_mode:I
++
++    invoke-static {v9}, Llibcore/io/OsConstants;->S_ISDIR(I)Z
++
++    move-result v9
++
++    if-eqz v9, :cond_8c
++
++    invoke-virtual {v2, v8}, Ljava/util/ArrayDeque;->push(Ljava/lang/Object;)V
++    :try_end_8c
++    .catch Ljava/lang/Throwable; {:try_start_51 .. :try_end_8c} :catch_8d
++
++    :cond_8c
++    :goto_8c
++    add-int/lit8 v6, v6, 0x1
++
++    goto :goto_26
++
++    :catch_8d
++    move-exception v9
++
++    goto :goto_8c
++
++    :cond_8f
++    return-wide v0
+ .end method

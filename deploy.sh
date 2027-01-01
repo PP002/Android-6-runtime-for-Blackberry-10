@@ -1,5 +1,5 @@
 #!/bin/sh
-# Unified installer for the merged Android 6 runtime (v13, bb10-newdroid, OS 10.3.3.3216).
+# Unified installer for the merged Android 6 runtime (v14, bb10-newdroid, OS 10.3.3.3216).
 # Supports both:
 #   - Remote SSH deployment from macOS/Linux (cat + tar + sh; no scp/rsync/gzip needed on QNX)
 #   - Local on-device installation on a rooted BlackBerry 10 device (auto-selected on QNX or --local)
@@ -12,17 +12,19 @@ Usage:
   Remote SSH (macOS/Linux):
     ./deploy.sh <BB10_IP> [SSH_KEY] [--skip-webview] [--skip-reaper] [--skip-powersave] [--skip-vmopts] [--force-vmopts] [--webview-hw]
 
-  On-device (BlackBerry 10 QNX, run as root):
-    sh deploy.sh [--local] [--skip-webview] [--skip-reaper] [--skip-powersave] [--skip-vmopts] [--force-vmopts] [--webview-hw]
+  On-device (BlackBerry 10 QNX; auto-bootstraps apk + sudo from non-root shell):
+    sh deploy.sh [--local] [--skip-sudo] [--skip-webview] [--skip-reaper] [--skip-powersave] [--skip-vmopts] [--force-vmopts] [--webview-hw]
 
 Examples:
   ./deploy.sh 192.168.0.198
   ./deploy.sh 192.168.0.198 ~/.ssh/bb10_key
   ./deploy.sh 192.168.0.198 ~/.ssh/bb10_key --skip-webview
-  /accounts/1000/shared/misc/apk/sudo sh "$PWD/deploy.sh" --local   # full path required; bb10-rootd runs in /
+  sh deploy.sh                                                       # auto-installs sudo via bundled install-sudo.sh if non-root
+  /accounts/1000/shared/misc/apk/sudo sh "$PWD/deploy.sh" --local    # full path required; bb10-rootd runs in /
 
 Options:
   --local          Force on-device installation mode (auto-selected on QNX with no IP)
+  --skip-sudo      Skip auto-installing apk + sudo (bb10-rootd) when running as non-root
   --skip-webview   Skip installing webview.tar.gz (if already installed with matching SUMS)
   --skip-reaper    Skip installing/starting the idle sub-process reclaimer addon
   --skip-powersave Skip installing/starting the standby powersave addon
@@ -36,6 +38,8 @@ EOF
 BB10_IP=""
 SSH_KEY=""
 LOCAL_MODE=0
+SKIP_SUDO=0
+ELEVATED=0
 SKIP_WEBVIEW=0
 SKIP_REAPER=0
 SKIP_POWERSAVE=0
@@ -43,10 +47,12 @@ SKIP_VMOPTS=0
 FORCE_VMOPTS=0
 WEBVIEW_HW=0
 
-for arg in "$@"; do
+for arg; do
     case "$arg" in
         -h|--help)      usage ;;
         --local)        LOCAL_MODE=1 ;;
+        --skip-sudo)    SKIP_SUDO=1 ;;
+        --elevated)     ELEVATED=1 ;;
         --skip-webview) SKIP_WEBVIEW=1 ;;
         --skip-reaper)    SKIP_REAPER=1 ;;
         --skip-powersave) SKIP_POWERSAVE=1 ;;
@@ -87,6 +93,9 @@ fi
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 RT_DIR="$SCRIPT_DIR/runtime"
 
+APK_HOME=/accounts/1000/shared/misc/apk
+SUDO_BIN=$APK_HOME/sudo
+SUDO_INSTALLER=$SCRIPT_DIR/install-sudo.sh
 PKG=/accounts/1000/shared/misc/apk/var/lib/newdroid
 STATE=/accounts/1000/shared/misc/apk/var/lib/newdroid-state
 BIN=/accounts/1000/shared/misc/apk/usr/bin
@@ -209,8 +218,6 @@ run_target() {
     fi
 }
 
-verify_local_cksums
-
 if [ "$LOCAL_MODE" -eq 1 ]; then
     UID_VAL="$(id -u 2>/dev/null || true)"
     if [ -z "$UID_VAL" ]; then
@@ -224,14 +231,50 @@ if [ "$LOCAL_MODE" -eq 1 ]; then
         fi
     fi
     if [ "$UID_VAL" != "0" ]; then
-        echo "ERROR: On-device installation requires root privileges (current uid: $UID_VAL)." >&2
-        echo "Run as root with a full path (bb10-rootd sudo runs in /), e.g.: /accounts/1000/shared/misc/apk/sudo sh \"$SCRIPT_DIR/deploy.sh\" --local" >&2
-        exit 1
+        if [ "$ELEVATED" -eq 1 ]; then
+            echo "ERROR: Elevation via $SUDO_BIN did not yield uid 0 (current uid: $UID_VAL)." >&2
+            exit 1
+        fi
+        if [ ! -x "$SUDO_BIN" ]; then
+            if [ "$SKIP_SUDO" -eq 1 ]; then
+                echo "ERROR: On-device installation requires root privileges (current uid: $UID_VAL) and --skip-sudo was set." >&2
+                echo "Install bb10-rootd or run as root: $SUDO_BIN sh \"$SCRIPT_DIR/deploy.sh\" --local" >&2
+                exit 1
+            fi
+            if [ -s "$APK_HOME/lib/apk/db/installed" ] && [ -x "$APK_HOME/apk" ]; then
+                echo "==> apk is installed but sudo (bb10-rootd) is missing; installing bb10-rootd ..."
+                "$APK_HOME/apk" add bb10-rootd
+            elif [ -r "$SUDO_INSTALLER" ]; then
+                echo "==> Non-root shell detected; installing minimal apk + sudo (bb10-rootd) via bundled install-sudo.sh ..."
+                /bin/sh "$SUDO_INSTALLER"
+            else
+                echo "ERROR: On-device installation requires root privileges (current uid: $UID_VAL)." >&2
+                echo "Neither $SUDO_BIN nor $SUDO_INSTALLER was found. Run as root or install bb10-rootd first." >&2
+                exit 1
+            fi
+        fi
+        if [ ! -x "$SUDO_BIN" ]; then
+            echo "ERROR: $SUDO_BIN is still missing after bootstrap." >&2
+            exit 1
+        fi
+        if ! "$SUDO_BIN" /bin/sh -c 'exit 0' >/dev/null 2>&1; then
+            echo "ERROR: bb10-rootd (sudo) is installed at $SUDO_BIN, but the root daemon is not responding yet." >&2
+            echo "On AutoRoot v2/v3, reboot the device once, then re-run: sh \"$SCRIPT_DIR/deploy.sh\"" >&2
+            exit 1
+        fi
+        echo "==> Elevating to root via $SUDO_BIN ..."
+        if [ "$#" -gt 0 ]; then
+            exec "$SUDO_BIN" /bin/sh "$SCRIPT_DIR/deploy.sh" --local --elevated "$@"
+        else
+            exec "$SUDO_BIN" /bin/sh "$SCRIPT_DIR/deploy.sh" --local --elevated
+        fi
     fi
     echo "==> Mode: local on-device install ($UNAME_S)"
 else
     echo "==> Mode: remote SSH install -> root@${BB10_IP}"
 fi
+
+verify_local_cksums
 
 echo "==> Checking target BlackBerry 10 device and preparing directories ..."
 run_target "
@@ -273,9 +316,18 @@ if run_target "[ -d '$BIN' ]"; then
     install_file "$RT_DIR/newdroid" "$BIN/newdroid" 755
 fi
 
+run_target "
+    for f in '$PKG/newdroid' '$PKG/newdroid-fixdata.sh' '$PKG/newdroid-sud.sh' '$PKG/newdroid-overlay.sh' '$BIN/newdroid'; do
+        [ -f \"\$f\" ] && /proc/boot/pathtrust \"!\$f\" >/dev/null 2>&1 || true
+    done
+"
+
 if [ "$SKIP_VMOPTS" -eq 0 ]; then
     OLD_VMOPTS_CK1="1339510917 70"
     OLD_VMOPTS_CK2="682611364 121"
+    OLD_VMOPTS_CK3="1577324310 98"
+    OLD_VMOPTS_CK4="1642150572 98"
+    OLD_VMOPTS_CK5="1611742543 51"
     if [ "$FORCE_VMOPTS" -eq 1 ]; then
         echo "==> Updating $RD/vmopts.local (--force-vmopts) ..."
         install_file "$RT_DIR/vmopts.local" "$RD/vmopts.local" 644
@@ -286,7 +338,7 @@ if [ "$SKIP_VMOPTS" -eq 0 ]; then
             set -- $CUR_VM_CK
             CUR_VM_PAIR="$1 $2"
         fi
-        if [ "$CUR_VM_PAIR" = "$OLD_VMOPTS_CK1" ] || [ "$CUR_VM_PAIR" = "$OLD_VMOPTS_CK2" ]; then
+        if [ "$CUR_VM_PAIR" = "$OLD_VMOPTS_CK1" ] || [ "$CUR_VM_PAIR" = "$OLD_VMOPTS_CK2" ] || [ "$CUR_VM_PAIR" = "$OLD_VMOPTS_CK3" ] || [ "$CUR_VM_PAIR" = "$OLD_VMOPTS_CK4" ] || [ "$CUR_VM_PAIR" = "$OLD_VMOPTS_CK5" ]; then
             echo "==> Upgrading previous default $RD/vmopts.local ($CUR_VM_PAIR) ..."
             install_file "$RT_DIR/vmopts.local" "$RD/vmopts.local" 644
         else
@@ -297,6 +349,14 @@ if [ "$SKIP_VMOPTS" -eq 0 ]; then
     fi
 else
     echo "==> Skipping vmopts.local (--skip-vmopts)"
+fi
+
+if [ -f "$RT_DIR/nd-hosts-block.txt" ]; then
+    if run_target "[ -f '$RD/nd-hosts-block.txt' ]"; then
+        echo "==> Keeping existing $RD/nd-hosts-block.txt"
+    else
+        install_file "$RT_DIR/nd-hosts-block.txt" "$RD/nd-hosts-block.txt" 644
+    fi
 fi
 
 if [ "$SKIP_WEBVIEW" -eq 0 ]; then
@@ -376,7 +436,7 @@ else
     echo "==> Skipping webview (--skip-webview)"
 fi
 
-echo "==> Installing bb10-rootd boot hook (if present) ..."
+echo "==> Installing boot hook ..."
 run_target "
     if [ -d '$BOOTD_ROOT' ]; then
         BOOTD='$BOOTD_ROOT/boot.d'
@@ -396,9 +456,23 @@ LOG=/accounts/devuser/rootdata/newdroid-boot.log
 HOOKEOF
         chmod 775 \"\$BOOTD/50-newdroid.sh.new\"
         mv -f \"\$BOOTD/50-newdroid.sh.new\" \"\$BOOTD/50-newdroid.sh\"
+        /proc/boot/pathtrust \"!\$BOOTD/50-newdroid.sh\" >/dev/null 2>&1 || true
         echo \"    installed boot hook \$BOOTD/50-newdroid.sh\"
+    elif [ -d /var/addons ] || [ -d /var/rootdata ]; then
+        ADDON_BOOT=/var/addons/bb10-newdroid/init
+        mkdir -p \"\$ADDON_BOOT\"
+        cat > \"\$ADDON_BOOT/start.sh.new\" <<'HOOKEOF'
+#!/bin/sh
+# Boot hook for Android 6 runtime (bb10-newdroid) via AutoRoot /var/addons.
+/bin/on -d /bin/sh -c 'trap \"\" HUP; L=/dev/shmem/nd-boot.lock; ( set -C; echo \$\$ > \"\$L\" ) 2>/dev/null || exit 0; OV=/accounts/1000/shared/misc/apk/var/lib/newdroid/newdroid-overlay.sh; EN=/accounts/1000/shared/misc/apk/var/lib/newdroid-state/enabled; sleep 5; i=0; while [ \$i -lt 30 ] && [ ! -r \"\$OV\" ]; do sleep 2; i=\$((i + 1)); done; [ -r \"\$OV\" ] && [ -f \"\$EN\" ] || exit 0; LOG=/accounts/devuser/rootdata/newdroid-boot.log; [ -f \"\$LOG.1\" ] && mv -f \"\$LOG.1\" \"\$LOG.2\" 2>/dev/null || true; [ -f \"\$LOG\" ] && mv -f \"\$LOG\" \"\$LOG.1\" 2>/dev/null || true; /bin/sh -s boot < \"\$OV\" >\"\$LOG\" 2>&1' </dev/null >/dev/null 2>&1
+HOOKEOF
+        echo 'start.sh:0:0:0755' > \"\$ADDON_BOOT/perms\"
+        chmod 755 \"\$ADDON_BOOT/start.sh.new\"
+        mv -f \"\$ADDON_BOOT/start.sh.new\" \"\$ADDON_BOOT/start.sh\"
+        /proc/boot/pathtrust \"!\$ADDON_BOOT/start.sh\" >/dev/null 2>&1 || true
+        echo \"    installed fallback boot hook \$ADDON_BOOT/start.sh\"
     else
-        echo '    bb10-rootd directory not found; skipping boot hook'
+        echo '    neither bb10-rootd nor AutoRoot (/var/addons, /var/rootdata) found; skipping boot hook'
     fi
 "
 
@@ -409,17 +483,17 @@ else
     echo "==> Configuring Chromium WebView drawing mode: software (hw off) ..."
     WV_MODE=off
 fi
-run_target "/bin/sh '$PKG/newdroid-overlay.sh' webview hw $WV_MODE || true"
+run_target "/bin/sh -s webview hw $WV_MODE < '$PKG/newdroid-overlay.sh' || true"
 
 echo "==> Enabling Android 6 runtime and running newdroid-overlay.sh install ..."
 run_target "
     mkdir -p '$STATE'
     : > '$STATE/enabled'
-    /bin/sh '$PKG/newdroid-overlay.sh' install
+    /bin/sh -s install < '$PKG/newdroid-overlay.sh'
 "
 
 # Ensure the requested WebView mode is set even if data_prep created the directory during install
-run_target "/bin/sh '$PKG/newdroid-overlay.sh' webview hw $WV_MODE || true"
+run_target "/bin/sh -s webview hw $WV_MODE < '$PKG/newdroid-overlay.sh' || true"
 
 # Start event-driven daemons AFTER newdroid-overlay.sh install finishes so they attach
 # to the live /pps/services/android/status node (not the unlinked pre-restart inode).
@@ -444,17 +518,17 @@ fi
 echo "==> Verification:"
 run_target "
     echo '--- status ---'
-    /bin/sh '$PKG/newdroid-overlay.sh' status
+    /bin/sh -s status < '$PKG/newdroid-overlay.sh'
     echo '--- webview status ---'
-    /bin/sh '$PKG/newdroid-overlay.sh' webview status
+    /bin/sh -s webview status < '$PKG/newdroid-overlay.sh'
     echo '--- sysctl ---'
     sysctl net.inet6.ip6.v6only 2>/dev/null || true
-    echo '--- libdexinj cksum ---'
-    cksum /system/lib/libdexinj.so /system/native/lib/libdexinj.so 2>/dev/null || true
+    echo '--- libdexinj & libandroidloader cksum ---'
+    cksum /system/lib/libdexinj.so /system/native/lib/libdexinj.so /system/lib/libandroidloader.so 2>/dev/null || true
     echo '--- dexinject ---'
     grep 'dex-inject done' /tmp/dexinject.log 2>/dev/null | tail -n 3 || true
     echo '--- perms & boot hook ---'
-    ls -ld /accounts/devuser '$BOOTD_ROOT/boot.d/50-newdroid.sh' 2>/dev/null || true
+    ls -ld /accounts/devuser '$BOOTD_ROOT/boot.d/50-newdroid.sh' /var/addons/bb10-newdroid/init/start.sh 2>/dev/null || true
     echo '--- addons ---'
     [ -f /tmp/nd-subproc-reaper.pid ] && echo \"nd-subproc-reaper pid=\$(cat /tmp/nd-subproc-reaper.pid)\" || true
     [ -f /tmp/bb10-powersave.pid ] && echo \"bb10-powersave pid=\$(cat /tmp/bb10-powersave.pid)\" || true

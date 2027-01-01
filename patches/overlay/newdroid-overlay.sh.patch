@@ -1,31 +1,66 @@
 --- a/newdroid-overlay.sh
 +++ b/newdroid-overlay.sh
-@@ -72,7 +72,14 @@
+@@ -72,7 +72,39 @@
  # uses for a warning); the log/bail block is repacked to fit (same tag via [sp,#28], clazz->descriptor via r4).
  # Only the path that today fails the link changes: every class that links on stock 4.3 gets the identical vtable
  # (non-final package-private overrides stay as 4.3 does them, b/7301030). Opt-out: touch $RD/nd-stock-dvm, rebuild.
 -STOCK_DVM="3783597269 941764"; PATCHED_DVM="3095310884 941764"; DVM_OFF=615028
-+STOCK_DVM="3783597269 941764"; PATCHED_DVM="512900853 941764"; DVM_OFF=615028; DVM_DETACH_OFF=466004
-+# lib/hw/camera.default.so: BB10's 2014 square-screen quirk list includes "com.tencent.mm",
++STOCK_DVM="3783597269 941764"; PATCHED_DVM="124496507 941764"; DVM_OFF=615028; DVM_DETACH_OFF=466004; DVM_LINEARALLOC_OFF=437560; DVM_FRAG_OFF=666684; DVM_CONCSTART_OFF=671332; DVM_MARKSTACK_OFF=668360
++# lib/hw/camera.default.so: BB10's 2014 square-screen quirk list contains a hardcoded legacy app entry,
 +# restricting preview-size-values to square-only (720x720,480x480,352x352), rejecting 640x480
 +# in ACamera::isValidResolution ("Preview size should be square: 640x480"), and injecting
 +# 90/270-deg preview callback rotation. Patching byte 0x38e98 (233112: 'c'->'X') disables
-+# the legacy com.tencent.mm quirk so affected camera apps get native 640x480/1280x720 preview.
++# the legacy square-screen app quirk so affected camera apps get native 640x480/1280x720 preview.
 +# Opt-out: touch $RD/nd-stock-cam, rebuild.
 +STOCK_CAM="3288820274 275448"; PATCHED_CAM="3271628744 275448"; CAM_OFF=233112
++# libandroidloader.so: BB10's Android 4.3 Bionic host linker has a hardcoded static
++# sopool[128] (SO_MAX=128). Heavy apps with embedded web engines and native SDKs exceed
++# 128 loaded libraries ("ERROR: too many libraries when loading ..."), causing dlopen
++# failures and ANRs. Relocate sopool[256] into extended .bss (0x17048..0x2a848,
++# PT_LOAD[1] memsz 0xcf6c -> 0x2112c, end 0x16e40 -> 0x2b000) and raise SO_MAX to 255
++# (paired with libdexinj.so v4.3).
++STOCK_AL="1997031209 38936"; PATCHED_AL="1180299929 38936"
++# libchost.so: BB10's translate_sock_type (0x10f98) rejects Linux SOCK_CLOEXEC (0x80000) and
++# SOCK_NONBLOCK (0x800), returning -1 so QNX socket() fails with EPROTONOSUPPORT (Linux errno 93)
++# instead of EINVAL (22). Wrap host_socket (0x112f4) and host_socketpair (0x1135c) via a
++# 224-byte Thumb-2 cave at 0x13850..0x13980 to strip those flags and apply FD_CLOEXEC / QNX
++# O_NONBLOCK (0x80) through ARM PLT[fcntl] (0x6d08). Also normalizes host___fcntl64(F_SETFD)
++# (0xbcb2) to return 0 on success instead of QNX's previous fd flags (which trips strict
++# POSIX checks like Chromium Perfetto's fcntl_res == 0), and routes host_pipe (0x0c074) /
++# host_pipe2 (0x0c0bc) through plain socketpair(AF_UNIX, SOCK_STREAM) (no shutdown(), fallback
++# pipe()) to avoid the system-wide 500-FD /proc/boot/pipe cap, and translates QNX SO_ERROR
++# (0x1007) errno codes via _convert_libc_errno in host_getsockopt (0x11bdc) so Chromium sees
++# standard Linux errnos instead of raw QNX 261/260/254. Opt-out: touch $RD/nd-stock-chost, rebuild.
++STOCK_CHOST="3537183448 86152"; PATCHED_CHOST="1033617589 86152"
++# /system/native/lib/libc.so: Bionic pthread_attr_init (0x10ffe) defaults secondary thread stacks
++# to 1024 KB (0x100000). Lowering to 384 KB (0x60000) preserves a 9.6x margin over observed 40 KB
++# peak secondary-thread stack usage while reclaiming ~123 MB of 32-bit VA in heavy multi-thread apps.
++# Main-thread 8 MB stack and explicit pthread_attr_setstacksize() callers stay untouched.
++# Opt-out: touch $RD/nd-stock-libc, rebuild.
++STOCK_LIBC="3013104895 294088"; PATCHED_LIBC="3273307014 294088"; LIBC_STACK_OFF=69630
  # /system/bin/linker_helper, the android ELF loader of EXEC'D android programs, with the cx.so
  # preload and /system/lib lookups (package: bin/linker_helper.nd; make-linker-helper.py says why).
  # No stock program uses this loader -- all 54 files in /system/bin are QNX-native -- so it only
-@@ -98,7 +105,7 @@
+@@ -98,7 +130,8 @@
  STOCK_ICU="543335898 11608560"
  # Bump when prep() builds a different image from the same payload (e.g. 2 = CA store added),
  # so a package upgrade rebuilds existing images instead of keeping the old one. (3 = etc/nd-*.txt.)
 -IMGVER=34  # 34 = b536: Chromium-based browsers in the built-in WebView exclusions (etc/nd-cwebview-exclude.txt); 33 = r346: lib/libc++.so -> nd/libc++.so symlink (SoLoader finds the platform libc++ on its system path; Instagram); 32 = batch527: libdvm.so createVtable package-private final patch (dvm-ppfinal.bytes); 31 = r341 (b507): batch505 libstagefright.so MediaCodec FlushCompleted patch (CHECK_EQ(mState, FLUSHING) -> ignored, AOSP 5+; b505 had claimed 29); 30 = r340: batch503 pmapp keeps one copy of a slot-free APK (hard link + pmapp tidy) and batch502 lib/nd/libc++.so with std::__1 aliases; 29 = r339: batch498 /system/nd-syscards/ (card icons of the bundled apps etc/nd-syscards.txt registers); 28 = batch491: cacerts named by subject_hash_old (Android names; with the batch491 core.jar) + libssl SESSION_MAY_NOT_BE_CREATED pin; 27 = r337: batch489 libjavacrypto.so in LIBS (AOSP 6 conscrypt JNI; image lib/ + arm pathtrust), with batch487 telephony-common in the payload; 26 = batch484: build.cfg dalvik.vm.heapsize=384m (largeHeap ceiling 512m -> 384m, matches vmopts -Xmx384m); 25 = batch481: Roboto 2 fonts for every Roboto family + sans-serif-light/-thin bold faces + sans-serif-condensed-light (fonts/ in the payload); 24 = r331: apigap (batch471-473: MediaCodec Image, ImageWriter, Element.YUV, RS strict float3 -0.0; framework.jar + L1 jar + libdexinj, no overlay logic change); 23 = r330: the Chromium WebView is part of bb10-newdroid ($PKG/webview), on for every app, etc/nd-cwebview-exclude.txt + nd-cwebview/chrome-version (wv-fold, which claimed 20); 22 = r329: OpenSSL 1.0.2u libcrypto.so + libssl.so (ossl) + media-pdf soft codecs (opus/vp9/hevc/mpeg2; vpx encoder not listed) + libndpdf.so; 21 = r328 merge (nd-gaps1 + later overlay changes in this release; wv-fold also claimed 20); 20 = IANA tzdata 2026f + ICU tz resources, etc/permissions: org.apache.http.legacy library + android.software.webview feature, NdSysIntents (nd-gaps1); 19 = Chromium WebView from bb10-webview in /system/nd-cwebview + app/webview.apk, pre-built shared twin (wv-pkg); 18 = fonts: medium family's bold faces as NdMedium-Bold*.ttf copies (r320-fonts v2); 17 = fonts/Roboto-Medium+Black + etc/system_fonts.xml (r320-fonts); 16 = nd-screencap direct write on /dev/shmem (r319b); 15 = bin/nd-screencap; 14 = bin/linker (constructor stack of exec'd programs); 13 = linker_helper + cx.so + libndq.so (terminals for exec'd programs); 4 = WebView TLS 1.2 (libchromium_net.so), 5 = ro.opengles.version, 6 = libndwebp.so, 7 = lib/nd/libc++.so, 8 = bin/appops, 9 = abilist + ro.boot.hardware, 10 = Binder identity patch, 11 = binder stopProcess patch, 12 = ro.debuggable + ro.adb.secure + security_patch
-+IMGVER=38  # 38 = RAM-aware HWUI caches + ro.sf.lcd_density (400 dpi default on 3GB/1440x1440, customizable via $RD/nd-density); 37 = NdDigestCache in /data/system/nd-digest-cache + Resources status_bar_height 1px app-UID floor; 36 = NdDigestCache + 0.5x default animations + 1440x1440 HWUI/glyph caches + vmopts +/+ regex; 35 = v13 libdexinj v4.2; 34 = b536: Chromium-based browsers in the built-in WebView exclusions (etc/nd-cwebview-exclude.txt); 33 = r346: lib/libc++.so -> nd/libc++.so symlink (SoLoader finds the platform libc++ on its system path; Instagram); 32 = batch527: libdvm.so createVtable package-private final patch (dvm-ppfinal.bytes); 31 = r341 (b507): batch505 libstagefright.so MediaCodec FlushCompleted patch (CHECK_EQ(mState, FLUSHING) -> ignored, AOSP 5+; b505 had claimed 29); 30 = r340: batch503 pmapp keeps one copy of a slot-free APK (hard link + pmapp tidy) and batch502 lib/nd/libc++.so with std::__1 aliases; 29 = r339: batch498 /system/nd-syscards/ (card icons of the bundled apps etc/nd-syscards.txt registers); 28 = batch491: cacerts named by subject_hash_old (Android names; with the batch491 core.jar) + libssl SESSION_MAY_NOT_BE_CREATED pin; 27 = r337: batch489 libjavacrypto.so in LIBS (AOSP 6 conscrypt JNI; image lib/ + arm pathtrust), with batch487 telephony-common in the payload; 26 = batch484: build.cfg dalvik.vm.heapsize=384m (largeHeap ceiling 512m -> 384m, matches vmopts -Xmx384m); 25 = batch481: Roboto 2 fonts for every Roboto family + sans-serif-light/-thin bold faces + sans-serif-condensed-light (fonts/ in the payload); 24 = r331: apigap (batch471-473: MediaCodec Image, ImageWriter, Element.YUV, RS strict float3 -0.0; framework.jar + L1 jar + libdexinj, no overlay logic change); 23 = r330: the Chromium WebView is part of bb10-newdroid ($PKG/webview), on for every app, etc/nd-cwebview-exclude.txt + nd-cwebview/chrome-version (wv-fold, which claimed 20); 22 = r329: OpenSSL 1.0.2u libcrypto.so + libssl.so (ossl) + media-pdf soft codecs (opus/vp9/hevc/mpeg2; vpx encoder not listed) + libndpdf.so; 21 = r328 merge (nd-gaps1 + later overlay changes in this release; wv-fold also claimed 20); 20 = IANA tzdata 2026f + ICU tz resources, etc/permissions: org.apache.http.legacy library + android.software.webview feature, NdSysIntents (nd-gaps1); 19 = Chromium WebView from bb10-webview in /system/nd-cwebview + app/webview.apk, pre-built shared twin (wv-pkg); 18 = fonts: medium family's bold faces as NdMedium-Bold*.ttf copies (r320-fonts v2); 17 = fonts/Roboto-Medium+Black + etc/system_fonts.xml (r320-fonts); 16 = nd-screencap direct write on /dev/shmem (r319b); 15 = bin/nd-screencap; 14 = bin/linker (constructor stack of exec'd programs); 13 = linker_helper + cx.so + libndq.so (terminals for exec'd programs); 4 = WebView TLS 1.2 (libchromium_net.so), 5 = ro.opengles.version, 6 = libndwebp.so, 7 = lib/nd/libc++.so, 8 = bin/appops, 9 = abilist + ro.boot.hardware, 10 = Binder identity patch, 11 = binder stopProcess patch, 12 = ro.debuggable + ro.adb.secure + security_patch
++IMGVER=56  # 56 = restore 340 dpi (677 dp >= 600 dp tablet/Pad mode) default on 3GB/1440x1440 (override via $RD/nd-density) + 2GB device tuning (HeapMaxFree=64m & 1024x1024 HWUI small glyph atlas) + capture _prev_sig before removing payload.cksum in prep(); 55 = libdexinj v4.9 (egl14.so os_lib_getaddr + dlsym hook fixing YV12 pitch alignment guard miss where egl14.so resolves eglSubDriverMain via libOSUser.so os_lib_getaddr; 30s shadow-mmap flush interval + unlocked slot pre-check) + NRELRO_VER-gated .nrelro cache preservation across upgrades + RAM-aware 3GB Dalvik heap tuning (448m/16m/160m/0.60) & 2048x1024 HWUI small glyph atlas; 54 = libdexinj v4.8 (QNX 384 KB default pthread stack hook via pthread_attr_init + non-libdvm pthread_create(attr==NULL), opt-out nd-stock-libc; Adreno 330 eglsub-egl_oem.so HAL_PIXEL_FORMAT_YV12 pitch alignment guard, opt-out nd-stock-eglsub; nd_str .hword table) + framework.jar TextureView.destroySurface() null/RuntimeException guard + -Xmx448m / dalvik.vm.heapsize=448m (+64 MB Java heap headroom while still ~50-70 MB net more free VA than IMGVER=53); 53 = libdvm.so mark-stack 1/16 heap (dvm-markstack.bytes, -104 MB VA) + native/lib/libc.so 384 KB default pthread stack (libc-stacksize.bytes, -123 MB VA) + HeapMinFree=12m / HeapMaxFree=96m / HeapTargetUtilization=0.70 + -Xjitthreshold:200; 52 = libdvm.so 32 MB fragmentation expansion buffer (dvm-frag.bytes) + 50% proportional CONCURRENT_START margin + libchost.so SO_ERROR errno translation (fixes Chromium raw QNX errno 261) + libdexinj v4.7 nd_getaddrinfo host-block hook (nd-hosts-block.txt); 51 = libdvm.so proportional concurrent GC start margin (25% of free headroom instead of fixed 128 KB, eliminating 900-1200 ms WAIT_FOR_CONCURRENT_GC UI freezes); 50 = -Xmx384m / HeapTargetUtilization=0.75 / HeapMinFree=8m / HeapMaxFree=64m (eliminates largeHeap GC_FOR_ALLOC STW thrashing & lowers idle RAM) + libdexinj v4.6 O(1) shadow-mmap fast-path & 15s flush interval; 49 = framework.jar RelativeLayout.onMeasure mLayoutParams null guard (AOSP 4.4+/6.0 fix); 48 = libdexinj v4.6 nd_pipe hook routing QNX pipe() via AF_UNIX socketpair across libutils/libjavacore/libandroid_runtime/libcutils/libchromium_net/c.so/cx.so/libzz.so (eliminates /proc/boot/pipe 500-FD exhaustion); 47 = libchost.so pipe/pipe2 via AF_UNIX socketpair (avoids 500-FD /proc/boot/pipe limit) + libdexinj v4.6 (RLIMIT_NOFILE=4096 + shadow-mmap avoiding procnto 3000-FD limit) + framework.jar TextureView/GLES20TextureLayer frame-listener & self-assign fixes; 46 = libchost.so POSIX F_SETFD 0-return normalization (fixes Chromium Perfetto PERFETTO_CHECK(fcntl_res == 0) trap); 45 = libchost.so SOCK_CLOEXEC/SOCK_NONBLOCK emulation in host_socket & host_socketpair + framework.jar WebViewFactory.getProviderClass() / NdCWebView.providerClass() for API 23 WebView provider wrappers; 44 = -Xmx320m / dalvik.vm.heapsize=320m (balanced largeHeap headroom for 30+ DEX apps while keeping ~92 MB VA savings vs upstream 384m; HeapGrowthLimit=192m unchanged) + libdexinj v4.5 .nrelro Bionic vfork + bstrlib/popen-null rewrites; 43 = 390 dpi (590 dp phone mode) default on 3GB/1440x1440 + DefaultContainerService FD leak fix + hardened app_ssl_watch + core.jar Thread.nativePeer, HttpURLConnection.fixedContentLengthLong & AnnotationFactory/ResourceBundle WeakHashMap sync + libdvm.so LinearAlloc 32->96 MB; 42 = restore 3GB HWUI caches (36/24/16, flushrate 0.5) for 340 dpi / 1440x1440 smoothness with -Xmx224m VA headroom; 41 = libandroidloader.so sopool 128 -> 255 (+ libdexinj v4.3 synced to 0x17048 / 255); 40 = -Xmx224m / dalvik.vm.heapsize=224m (+223 MB 32-bit VA headroom for in-process web engines) + balanced 3GB HWUI caches (24/16/8); 39 = 340 dpi (2.125x) default on 3GB/1440x1440 + nd-density in imgsig; 38 = RAM-aware HWUI caches + ro.sf.lcd_density (400 dpi default on 3GB/1440x1440, customizable via $RD/nd-density); 37 = NdDigestCache in /data/system/nd-digest-cache + Resources status_bar_height 1px app-UID floor; 36 = NdDigestCache + 0.5x default animations + 1440x1440 HWUI/glyph caches + vmopts +/+ regex; 35 = v13 libdexinj v4.2; 34 = b536: Chromium-based browsers in the built-in WebView exclusions (etc/nd-cwebview-exclude.txt); 33 = r346: lib/libc++.so -> nd/libc++.so symlink (SoLoader finds the platform libc++ on its system path; Instagram); 32 = batch527: libdvm.so createVtable package-private final patch (dvm-ppfinal.bytes); 31 = r341 (b507): batch505 libstagefright.so MediaCodec FlushCompleted patch (CHECK_EQ(mState, FLUSHING) -> ignored, AOSP 5+; b505 had claimed 29); 30 = r340: batch503 pmapp keeps one copy of a slot-free APK (hard link + pmapp tidy) and batch502 lib/nd/libc++.so with std::__1 aliases; 29 = r339: batch498 /system/nd-syscards/ (card icons of the bundled apps etc/nd-syscards.txt registers); 28 = batch491: cacerts named by subject_hash_old (Android names; with the batch491 core.jar) + libssl SESSION_MAY_NOT_BE_CREATED pin; 27 = r337: batch489 libjavacrypto.so in LIBS (AOSP 6 conscrypt JNI; image lib/ + arm pathtrust), with batch487 telephony-common in the payload; 26 = batch484: build.cfg dalvik.vm.heapsize=384m (largeHeap ceiling 512m -> 384m, matches vmopts -Xmx384m); 25 = batch481: Roboto 2 fonts for every Roboto family + sans-serif-light/-thin bold faces + sans-serif-condensed-light (fonts/ in the payload); 24 = r331: apigap (batch471-473: MediaCodec Image, ImageWriter, Element.YUV, RS strict float3 -0.0; framework.jar + L1 jar + libdexinj, no overlay logic change); 23 = r330: the Chromium WebView is part of bb10-newdroid ($PKG/webview), on for every app, etc/nd-cwebview-exclude.txt + nd-cwebview/chrome-version (wv-fold, which claimed 20); 22 = r329: OpenSSL 1.0.2u libcrypto.so + libssl.so (ossl) + media-pdf soft codecs (opus/vp9/hevc/mpeg2; vpx encoder not listed) + libndpdf.so; 21 = r328 merge (nd-gaps1 + later overlay changes in this release; wv-fold also claimed 20); 20 = IANA tzdata 2026f + ICU tz resources, etc/permissions: org.apache.http.legacy library + android.software.webview feature, NdSysIntents (nd-gaps1); 19 = Chromium WebView from bb10-webview in /system/nd-cwebview + app/webview.apk, pre-built shared twin (wv-pkg); 18 = fonts: medium family's bold faces as NdMedium-Bold*.ttf copies (r320-fonts v2); 17 = fonts/Roboto-Medium+Black + etc/system_fonts.xml (r320-fonts); 16 = nd-screencap direct write on /dev/shmem (r319b); 15 = bin/nd-screencap; 14 = bin/linker (constructor stack of exec'd programs); 13 = linker_helper + cx.so + libndq.so (terminals for exec'd programs); 4 = WebView TLS 1.2 (libchromium_net.so), 5 = ro.opengles.version, 6 = libndwebp.so, 7 = lib/nd/libc++.so, 8 = bin/appops, 9 = abilist + ro.boot.hardware, 10 = Binder identity patch, 11 = binder stopProcess patch, 12 = ro.debuggable + ro.adb.secure + security_patch
++NRELRO_VER=45
  export PYTHONHOME=/usr
  
  ck()  { cksum < "$1" 2>/dev/null | { read a b c; echo "$a $b"; }; }
-@@ -596,6 +603,27 @@
+@@ -107,7 +140,7 @@
+ # at the next boot instead of serving a stale snapshot.
+ # ... and the WebView's SUMS (wvsig, $PKG/webview, part of the package since wv-fold): a changed WebView or
+ # the nd-nowebview switch rebuilds the image exactly once, at the next arm.
+-imgsig() { echo "$(paysum) v$IMGVER $(ls /etc/openssl/certs 2>/dev/null | cksum | { read a b; echo $a; }) $(wvsig)"; }
++imgsig() { echo "$(paysum) v${IMGVER}_d$(sed -n 1p $RD/nd-density 2>/dev/null)$([ -f $RD/nd-stock-density ] && echo s)$([ -f $RD/nd-stock-libc ] && echo l) $(ls /etc/openssl/certs 2>/dev/null | cksum | { read a b; echo $a; }) $(wvsig)"; }
+ # The payload's checksum, remembered against its inode, size and mtime ($W/payload.key): reading all
+ # 21 MB took ~3-8 s of every boot on the Q5 (2026-11-22). Every way a new payload arrives (apk, the
+ # deploy scripts' `mv`) gives it a new inode. Kill switch: $RD/nd-nofastsig or /dev/shmem/nd-nofastsig.
+@@ -596,6 +629,27 @@
  # without one -- measured: a half-installed APK made every later Player start sit at 16 services. On
  # a device where ppsnetd is not running, nothing else ever answers. One instance; a request costs one
  # activator run, the idle loop costs a directory glob every 5 s.
@@ -53,7 +88,7 @@
  gidwatch() {
      P=$RD/nd-gidwatch.pid
      # A live pid is not proof: QNX hands out similar pids every boot, so a pid file left from the
-@@ -625,6 +653,10 @@
+@@ -625,6 +679,10 @@
      cw_ss=; cw_in=; cw_lost=; cw_lt=; cw_ld=; cw_z=; cw_n=0; cw_up=0
      mw_p=; mw_e=0; mw_t0=0; mw_why=
      while [ -d $PKG ]; do
@@ -64,7 +99,7 @@
          corewatch
          mediawatch      # b537
          unanswered
-@@ -652,6 +684,7 @@
+@@ -652,6 +710,7 @@
              mgn=$((mgn + 1)); [ $mgn -ge 24 ] && { mig_stop; mgd=1; }
          else mgn=0; fi
          cardwatch
@@ -72,7 +107,7 @@
          sleep 5
      done
      rm -f $P
-@@ -679,6 +712,18 @@
+@@ -679,6 +738,34 @@
      mounted || return 0
      syscards; pmcards
      : > $CARDMARK
@@ -82,7 +117,23 @@
 +app_ssl_watch() {
 +    [ -f $READY ] && [ -f /data/system/packages.list ] || return 0
 +    [ -f $RD/nd-no-appssl ] && return 0
-+    [ -f $SSLMARK ] && ! [ /data/system/packages.list -nt $SSLMARK ] && return 0
++    _need_ssl=0
++    if [ ! -f $SSLMARK ] || [ /data/system/packages.list -nt $SSLMARK ] || [ /data/app-lib -nt $SSLMARK ]; then
++        _need_ssl=1
++    elif [ -d $RD/nd-appssl-cache ]; then
++        for _sc in $RD/nd-appssl-cache/*; do
++            [ -d "$_sc" ] || continue
++            _sb=${_sc##*/}
++            [ -d "/data/app-lib/$_sb" ] || { _need_ssl=1; break; }
++            if [ -f "$_sc/libnds.so" ] && [ ! -f "/data/app-lib/$_sb/libnds.so" ]; then
++                _need_ssl=1; break
++            fi
++            if [ -f "$_sc/libndcrpt.so" ] && [ ! -f "/data/app-lib/$_sb/libndcrpt.so" ]; then
++                _need_ssl=1; break
++            fi
++        done
++    fi
++    [ "$_need_ssl" = 1 ] || return 0
 +    installer_busy && return 0
 +    boot_running && return 0
 +    mounted || return 0
@@ -91,56 +142,190 @@
      return 0
  }
  # Installs that Android apps hand over through PackageInstaller sessions (Aurora Store, and any store
-@@ -1395,8 +1440,20 @@
+@@ -1307,6 +1394,7 @@
+     # The image's signature goes with the image: a build that stops halfway (a restart during it,
+     # a full disk) on the SAME payload used to leave "image file there + signature current", and the
+     # next boot armed whatever had been written so far. Kill switch: $RD/nd-keepcksum.
++    _prev_sig=$(sed -n 1p "$W/payload.cksum" 2>/dev/null)
+     [ -f $RD/nd-keepcksum ] || rm -f $W/payload.cksum
+     dd if=/dev/zero of="$IMG" bs=1048576 count=$((IMG_MB + WVMB)) >/dev/null 2>&1 || die "could not create the image file"
+     loop_up ndovp
+@@ -1395,8 +1483,113 @@
      if [ "$(ck $SYS/lib/libdvm.so)" = "$STOCK_DVM" ] && [ -f $S/bin/dvm-ppfinal.bytes ] && [ ! -f $RD/nd-stock-dvm ]; then
          cat $SYS/lib/libdvm.so > $MNT/lib/libdvm.so
          dd if=$S/bin/dvm-ppfinal.bytes of=$MNT/lib/libdvm.so bs=1 seek=$DVM_OFF conv=notrunc >/dev/null 2>&1
+-        [ "$(ck $MNT/lib/libdvm.so)" = "$PATCHED_DVM" ] || { rm -f $MNT/lib/libdvm.so; say "Dalvik package-private final patch did not verify -- stock libdvm.so kept"; }
 +        [ -f $S/bin/dvm-detach.bytes ] && dd if=$S/bin/dvm-detach.bytes of=$MNT/lib/libdvm.so bs=1 seek=$DVM_DETACH_OFF conv=notrunc >/dev/null 2>&1
-         [ "$(ck $MNT/lib/libdvm.so)" = "$PATCHED_DVM" ] || { rm -f $MNT/lib/libdvm.so; say "Dalvik package-private final patch did not verify -- stock libdvm.so kept"; }
++        [ -f $S/bin/dvm-linearalloc.bytes ] && dd if=$S/bin/dvm-linearalloc.bytes of=$MNT/lib/libdvm.so bs=1 seek=$DVM_LINEARALLOC_OFF conv=notrunc >/dev/null 2>&1
++        [ -f $S/bin/dvm-frag.bytes ] && dd if=$S/bin/dvm-frag.bytes of=$MNT/lib/libdvm.so bs=1 seek=$DVM_FRAG_OFF conv=notrunc >/dev/null 2>&1
++        [ -f $S/bin/dvm-concstart.bytes ] && dd if=$S/bin/dvm-concstart.bytes of=$MNT/lib/libdvm.so bs=1 seek=$DVM_CONCSTART_OFF conv=notrunc >/dev/null 2>&1
++        [ -f $S/bin/dvm-markstack.bytes ] && dd if=$S/bin/dvm-markstack.bytes of=$MNT/lib/libdvm.so bs=1 seek=$DVM_MARKSTACK_OFF conv=notrunc >/dev/null 2>&1
++        if [ "$(ck $MNT/lib/libdvm.so)" = "$PATCHED_DVM" ]; then
++            say "libdvm.so: ppfinal + auto-detach + LinearAlloc 32->96 MB + 32 MB frag buffer + 50% GC_CONCURRENT margin + markStack 1/16"
++        else
++            rm -f $MNT/lib/libdvm.so; say "Dalvik patches did not verify -- stock libdvm.so kept"
++        fi
      else say "libdvm.so is not the stock file (or nd-stock-dvm) -- Dalvik package-private final patch skipped"; fi
 +    if [ "$(ck $SYS/lib/hw/camera.default.so)" = "$STOCK_CAM" ] && [ ! -f $RD/nd-stock-cam ]; then
 +        mkdir -p $MNT/lib/hw
 +        cat $SYS/lib/hw/camera.default.so > $MNT/lib/hw/camera.default.so
 +        print -n X | dd of=$MNT/lib/hw/camera.default.so bs=1 seek=$CAM_OFF count=1 conv=notrunc >/dev/null 2>&1
 +        if [ "$(ck $MNT/lib/hw/camera.default.so)" = "$PATCHED_CAM" ]; then
-+            say "camera.default.so: disabled legacy square-only com.tencent.mm quirk"
++            say "camera.default.so: disabled legacy square-screen app quirk"
 +        else
 +            rm -f $MNT/lib/hw/camera.default.so; rmdir $MNT/lib/hw 2>/dev/null
 +            say "camera.default.so patch did not verify -- stock camera.default.so kept"
 +        fi
 +    else say "camera.default.so is not the stock file (or nd-stock-cam) -- skipped"; fi
++    if [ "$(ck $SYS/lib/libandroidloader.so)" = "$STOCK_AL" ]; then
++        cat > $W/patch-al.py <<'NDPATCHAL'
++import struct, sys
++b = bytearray(open(sys.argv[1], "rb").read())
++assert len(b) == 38936
++for off, old, new in [
++    (0x68, 0x0000cf6c, 0x0002112c),
++    (0x978c, 0x0000cb20, 0x00020ce0),
++    (0x60c, 0x00016e40, 0x0002b000),
++    (0x6dc, 0x00016e40, 0x0002b000),
++    (0x7ec, 0x00016e40, 0x0002b000),
++    (0x89c, 0x00016e40, 0x0002b000),
++]:
++    assert struct.unpack_from("<I", b, off)[0] == old
++    struct.pack_into("<I", b, off, new)
++for off, old, new in [
++    (0x1948, "802b", "ff2b"),
++    (0x1994, "04f54472", "04f54942"),
++    (0x1eba, "03f54473", "03f54943"),
++    (0x1ebe, "03f51c42", "03f59c32"),
++    (0x4b86, "0af5447a", "0af5494a"),
++    (0x4b92, "0af51c43", "0af59c33"),
++]:
++    ob = bytearray.fromhex(old)
++    nb = bytearray.fromhex(new)
++    assert bytes(b[off:off + len(ob)]) == bytes(ob)
++    b[off:off + len(nb)] = nb
++open(sys.argv[2], "wb").write(b)
++NDPATCHAL
++        /proc/boot/pathtrust "!$W/patch-al.py" >/dev/null 2>&1
++        "$PY" $W/patch-al.py $SYS/lib/libandroidloader.so $MNT/lib/libandroidloader.so >/dev/null 2>&1
++        rm -f $W/patch-al.py
++        if [ "$(ck $MNT/lib/libandroidloader.so)" = "$PATCHED_AL" ]; then
++            say "libandroidloader.so: expanded sopool 128 -> 255"
++        else
++            rm -f $MNT/lib/libandroidloader.so
++            say "libandroidloader.so patch did not verify -- stock libandroidloader.so kept"
++        fi
++    else say "libandroidloader.so is not the stock file -- sopool patch skipped"; fi
++    if [ "$(ck $SYS/lib/libchost.so)" = "$STOCK_CHOST" ] && [ ! -f $RD/nd-stock-chost ]; then
++        cat > $W/patch-chost.py <<'NDPATCHCHOST'
++import struct, sys
++b = bytearray(open(sys.argv[1], "rb").read())
++assert len(b) == 86152
++for off, old, new in [(0x44, 0x00013850, 0x00013980), (0x48, 0x00013850, 0x00013980)]:
++    assert struct.unpack_from("<I", b, off)[0] == old
++    struct.pack_into("<I", b, off, new)
++assert all(x == 0 for x in b[0x13850:0x13980])
++stub = bytearray.fromhex(
++    "40f6000cc0f2080c11ea0c0f00f00f8070b501ea0c0521ea0c0100f008f80028"
++    "04db0446294600f028f8204670bd0346a0f10100fdf739bd40f6000cc0f2080c"
++    "11ea0c0f00f0148070b501ea0c0521ea0c011e4600f00cf8002808d130682946"
++    "00f00bf87068294600f007f8002070bd052908bf0221fdf74cbd70b504460d46"
++    "15f4002f04d0204602210122f3f714ea15f4006f0cd0204603210022f3f70cea"
++    "002805db40f0800220460421f3f704ea70bd02212246f3f700ea0028a8bf0020"
++    "f8f71cbb"
++    "10b504460346012001210022f2f7bcec002802da2046f2f71eeb10bd"
++    "41f207039a4210d14ff6ff7123460095f2f710ef00280546fef680a9206810b1"
++    "f2f7fcee2060fef7dcb9fef743b9"
++)
++b[0x13850:0x13850 + len(stub)] = stub
++for off, old, new in [
++    (0x112f4, "0346a0f10100", "02f0acba00bf"),
++    (0x1135c, "052908bf0221", "02f094ba00bf"),
++    (0x0bcb2, "0221224647e1", "07f026be00bf"),
++    (0x0c074, "f9f778ef", "07f04efc"),
++    (0x0c0bc, "f9f754ef", "07f02afc"),
++    (0x11bdc, "41f207039a4240d0", "01f0a8be00bf00bf"),
++]:
++    ob = bytearray.fromhex(old)
++    nb = bytearray.fromhex(new)
++    assert bytes(b[off:off + len(ob)]) == bytes(ob)
++    b[off:off + len(nb)] = nb
++open(sys.argv[2], "wb").write(b)
++NDPATCHCHOST
++        /proc/boot/pathtrust "!$W/patch-chost.py" >/dev/null 2>&1
++        "$PY" $W/patch-chost.py $SYS/lib/libchost.so $MNT/lib/libchost.so >/dev/null 2>&1
++        rm -f $W/patch-chost.py
++        if [ "$(ck $MNT/lib/libchost.so)" = "$PATCHED_CHOST" ]; then
++            say "libchost.so: SOCK_CLOEXEC/SOCK_NONBLOCK + F_SETFD 0-return + pipe-via-socketpair + SO_ERROR errno"
++        else
++            rm -f $MNT/lib/libchost.so
++            say "libchost.so patch did not verify -- stock libchost.so kept"
++        fi
++    else say "libchost.so is not the stock file (or nd-stock-chost) -- socket flag patch skipped"; fi
      if [ -f $S/ssl/libcrypto.so ] && [ -f $S/ssl/libssl.so ] && [ ! -f $RD/nd-stock-ssl ] \
         && [ "$(ck $SYS/lib/libcrypto.so)" = "$STOCK_CRYPTO" ] && [ "$(ck $SYS/lib/libssl.so)" = "$STOCK_SSL" ]; then
          cat $S/ssl/libcrypto.so > $MNT/lib/libcrypto.so; cat $S/ssl/libssl.so > $MNT/lib/libssl.so
-@@ -1502,6 +1559,27 @@
+@@ -1406,6 +1599,16 @@
+     elif [ -f $RD/nd-stock-ssl ]; then say "OpenSSL: stock 1.0.1e (opt-out $RD/nd-stock-ssl)"
+     else say "OpenSSL: stock 1.0.1e (payload pair absent or the device's pair is not the stock 1.0.1e it was checked against)"; fi
+     for l in $NLIBS; do [ -f $S/lib/$l ] && cat $S/lib/$l > $MNT/native/lib/$l; done
++    if [ "$(ck $SYS/native/lib/libc.so)" = "$STOCK_LIBC" ] && [ -f $S/bin/libc-stacksize.bytes ] && [ ! -f $RD/nd-stock-libc ]; then
++        cat $SYS/native/lib/libc.so > $MNT/native/lib/libc.so
++        dd if=$S/bin/libc-stacksize.bytes of=$MNT/native/lib/libc.so bs=1 seek=$LIBC_STACK_OFF conv=notrunc >/dev/null 2>&1
++        if [ "$(ck $MNT/native/lib/libc.so)" = "$PATCHED_LIBC" ]; then
++            say "native/lib/libc.so: default pthread stack 1024 KB -> 384 KB"
++        else
++            rm -f $MNT/native/lib/libc.so
++            say "native/lib/libc.so stack patch did not verify -- stock libc.so kept"
++        fi
++    else say "native/lib/libc.so is not the stock file (or nd-stock-libc) -- default pthread stack patch skipped"; fi
+     # libzz.so's per-app switches (epoll opt-in etc.). New names, so they live in the image only.
+     mkdir -p $MNT/etc && chmod 755 $MNT/etc
+     for f in $S/etc/nd-*.txt; do [ -f "$f" ] && { cat "$f" > $MNT/etc/$(basename $f); chmod 644 $MNT/etc/$(basename $f); }; done
+@@ -1500,8 +1703,32 @@
+     else say "fonts: stock ($nff/26 fonts in the payload, $nl/4 stock light/thin entries)"; fi
+     wv_prep     # Chromium WebView (part of the package), or the reason it stays out
      { grep -v '^dalvik\.vm\.heap' $SYS/build.cfg | sed 's/^ro\.build\.version\.release=.*/ro.build.version.release=6.0.1/'
-       echo 'dalvik.vm.heapstartsize=8m'; echo 'dalvik.vm.heapgrowthlimit=192m'; echo 'dalvik.vm.heapsize=384m'
-       echo 'dalvik.vm.heaptargetutilization=0.75'; echo 'dalvik.vm.heapminfree=512k'; echo 'dalvik.vm.heapmaxfree=8m'
-+      # RAM-aware HWUI texture/layer and glyph atlas caches (safe for both 2GB and 3GB BB10 models)
+-      echo 'dalvik.vm.heapstartsize=8m'; echo 'dalvik.vm.heapgrowthlimit=192m'; echo 'dalvik.vm.heapsize=384m'
+-      echo 'dalvik.vm.heaptargetutilization=0.75'; echo 'dalvik.vm.heapminfree=512k'; echo 'dalvik.vm.heapmaxfree=8m'
++      # RAM-aware Dalvik heap and HWUI texture/layer and glyph atlas caches (safe for both 2GB and 3GB BB10 models)
 +      _tot_mb=$(pidin info 2>/dev/null | sed -n 's/.*FreeMem:[0-9]*[Mm][Bb]\/\([0-9]*\)[Mm][Bb].*/\1/p' | sed -n '1p')
 +      [ -n "$_tot_mb" ] || _tot_mb=2048
 +      if [ "$_tot_mb" -ge 2500 ]; then
-+          _hwui_props="ro.hwui.texture_cache_size=36 ro.hwui.layer_cache_size=24 ro.hwui.r_buffer_cache_size=4 ro.hwui.path_cache_size=16 ro.hwui.gradient_cache_size=1 ro.hwui.drop_shadow_cache_size=4 ro.hwui.texture_cache_flushrate=0.5 ro.hwui.text_small_cache_width=1024 ro.hwui.text_small_cache_height=1024 ro.hwui.text_large_cache_width=2048 ro.hwui.text_large_cache_height=512"
++          echo 'dalvik.vm.heapstartsize=8m'; echo 'dalvik.vm.heapgrowthlimit=192m'; echo 'dalvik.vm.heapsize=448m'
++          echo 'dalvik.vm.heaptargetutilization=0.60'; echo 'dalvik.vm.heapminfree=16m'; echo 'dalvik.vm.heapmaxfree=160m'
++          _hwui_props="ro.hwui.texture_cache_size=36 ro.hwui.layer_cache_size=24 ro.hwui.r_buffer_cache_size=4 ro.hwui.path_cache_size=16 ro.hwui.gradient_cache_size=1 ro.hwui.drop_shadow_cache_size=4 ro.hwui.texture_cache_flushrate=0.5 ro.hwui.text_small_cache_width=2048 ro.hwui.text_small_cache_height=1024 ro.hwui.text_large_cache_width=2048 ro.hwui.text_large_cache_height=512"
 +      else
-+          _hwui_props="ro.hwui.texture_cache_size=24 ro.hwui.layer_cache_size=16 ro.hwui.r_buffer_cache_size=4 ro.hwui.path_cache_size=8 ro.hwui.gradient_cache_size=1 ro.hwui.drop_shadow_cache_size=4 ro.hwui.texture_cache_flushrate=0.6 ro.hwui.text_small_cache_width=1024 ro.hwui.text_small_cache_height=512 ro.hwui.text_large_cache_width=1024 ro.hwui.text_large_cache_height=1024"
++          echo 'dalvik.vm.heapstartsize=8m'; echo 'dalvik.vm.heapgrowthlimit=192m'; echo 'dalvik.vm.heapsize=384m'
++          echo 'dalvik.vm.heaptargetutilization=0.70'; echo 'dalvik.vm.heapminfree=12m'; echo 'dalvik.vm.heapmaxfree=64m'
++          _hwui_props="ro.hwui.texture_cache_size=24 ro.hwui.layer_cache_size=16 ro.hwui.r_buffer_cache_size=4 ro.hwui.path_cache_size=8 ro.hwui.gradient_cache_size=1 ro.hwui.drop_shadow_cache_size=4 ro.hwui.texture_cache_flushrate=0.6 ro.hwui.text_small_cache_width=1024 ro.hwui.text_small_cache_height=1024 ro.hwui.text_large_cache_width=1024 ro.hwui.text_large_cache_height=1024"
 +      fi
 +      for _hp in $_hwui_props; do
 +          grep -q "^${_hp%%=*}=" $SYS/build.cfg || echo "$_hp"
 +      done
 +      # Display density: custom override via $RD/nd-density (120..640), opt-out via $RD/nd-stock-density,
-+      # otherwise default to 400 dpi on 3GB (1440x1440) devices so UI/fonts stay comfortably scaled.
++      # otherwise default to 340 dpi (2.125x, 677 dp >= 600 dp tablet/Pad mode) on 3GB (1440x1440) devices;
++      # set $RD/nd-density=390 to force phone mode.
 +      if [ -f "$RD/nd-density" ]; then
 +          _nd_dpi=$(sed -n '1p' "$RD/nd-density" 2>/dev/null | sed 's/[^0-9]//g')
 +          if [ -n "$_nd_dpi" ] && [ "$_nd_dpi" -ge 120 ] && [ "$_nd_dpi" -le 640 ]; then
 +              echo "ro.sf.lcd_density=$_nd_dpi"
 +          fi
 +      elif [ ! -f "$RD/nd-stock-density" ] && [ "$_tot_mb" -ge 2500 ]; then
-+          grep -q '^ro\.sf\.lcd_density=' $SYS/build.cfg || echo 'ro.sf.lcd_density=400'
++          grep -q '^ro\.sf\.lcd_density=' $SYS/build.cfg || echo 'ro.sf.lcd_density=340'
 +      fi
        # The OpenGL ES version apps are told (ConfigurationInfo.reqGlEsVersion). The Player never sets it,
        # so it read 0 -- "no GLES 2" -- and Google Maps, believing that, never drew its map (Q5,
        # 2026-11-01). Adreno 225 is OpenGL ES 2.0: 0x20000. Only set it when the stock file has none.
-@@ -1654,7 +1732,7 @@
+@@ -1636,6 +1863,7 @@
+     open(os.path.join(out, nm), "w").write(pem(der)); w += 1
+ print("%d %d %d %d" % (w, kept, dup, md2))
+ NDCAHASH
++    /proc/boot/pathtrust "!$W/cahash.py" >/dev/null 2>&1 || true
+     cr=$("$PY" $W/cahash.py $CDST $CSRC $S/cacerts-extra 2>/dev/null)
+     nca=${cr%% *}
+     [ -n "$nca" ] && [ "$nca" -gt 50 ] 2>/dev/null || { umount $MNT; loop_down ndovp; rm -f "$IMG"; die "naming the trust store failed ($CSRC, '$cr') -- refusing to build a runtime where HTTPS cannot work"; }
+@@ -1654,7 +1882,7 @@
      for f in $(ls $SYS/etc/security/cacerts 2>/dev/null); do [ -e $CDST/$f ] || mkdir $CDST/$f; done
      chown -R apps:10011 $MNT; chmod 755 $MNT $MNT/framework $MNT/app $MNT/bin $MNT/lib $MNT/native $MNT/native/lib
      chmod 644 $MNT/framework/* $MNT/app/* $CDST/*; chmod 640 $MNT/build.cfg; chmod 755 $MNT/etc $MNT/etc/security $CDST
@@ -149,15 +334,36 @@
      AP=$(ck $MNT/bin/app_process)
      umount $MNT; loop_down ndovp
      [ "$AP" = "$SWAPPED_AP" ] || { rm -f "$IMG"; die "built injector binary is $AP, expected $SWAPPED_AP -- image discarded"; }
-@@ -1741,6 +1819,7 @@
+@@ -1664,6 +1892,15 @@
+     [ -d /data/dalvik-cache ] && rm -f /data/dalvik-cache/system@framework@* /data/dalvik-cache/system@app@* 2>/dev/null
+     echo "$(imgsig)" > $W/payload.cksum
+     say "image ready: $nf framework jars, $na system apps, $nca trust anchors$(set -- $cr; [ "${4:-0}" -gt 0 ] 2>/dev/null && echo " ($4 MD2-signed roots left out)")$([ -f $W/webview.state ] && grep -q '^in image' $W/webview.state && echo ', Chromium WebView')"
++    # Clear stale per-app .nrelro twins only when binary-rewrite rules (NRELRO_VER) change
++    _nr_cur=$(sed -n 1p "$RD/nd-nrelro-ver" 2>/dev/null)
++    if [ "$_nr_cur" != "$NRELRO_VER" ]; then
++        case "$_prev_sig" in
++            *" v4"[5-9]"_"*|*" v5"[0-9]"_"*) ;;
++            *) [ -n "${PLAYER:-}" ] && rm -rf /accounts/1000/appdata/$PLAYER/data/apdata/data/*/cache/.nrelro 2>/dev/null || true ;;
++        esac
++        echo "$NRELRO_VER" > "$RD/nd-nrelro-ver" 2>/dev/null || true
++    fi
+ }
+ 
+ # PackageManager will not dexopt anything that has a sibling .odex -- even our empty
+@@ -1741,8 +1978,12 @@
      [ "$(ck $SYS/lib/libbinder.so)" = "$PATCHED_BND" ] && echo lib/libbinder.so
      [ "$(ck $SYS/lib/libstagefright.so)" = "$PATCHED_SF" ] && echo lib/libstagefright.so
      [ "$(ck $SYS/lib/libdvm.so)" = "$PATCHED_DVM" ] && echo lib/libdvm.so
 +    [ "$(ck $SYS/lib/hw/camera.default.so)" = "$PATCHED_CAM" ] && echo lib/hw/camera.default.so
++    [ "$(ck $SYS/lib/libandroidloader.so)" = "$PATCHED_AL" ] && echo lib/libandroidloader.so
++    [ "$(ck $SYS/lib/libchost.so)" = "$PATCHED_CHOST" ] && echo lib/libchost.so
      [ "$(ck $SYS/lib/libcrypto.so)" = "$NEW_CRYPTO" ] && [ "$(ck $SYS/lib/libssl.so)" = "$NEW_SSL" ] && { echo lib/libcrypto.so; echo lib/libssl.so; }
      for l in $NLIBS; do [ -f $SYS/native/lib/$l ] && echo native/lib/$l; done
++    [ "$(ck $SYS/native/lib/libc.so)" = "$PATCHED_LIBC" ] && echo native/lib/libc.so
      # the Chromium WebView's pre-built twins (the raw lib/<name>.so are hard links to them: same inode)
-@@ -1811,6 +1890,7 @@
+     if wv_in_image; then for l in $SYS/nd-cwebview/lib/.nrelro/*.so; do [ -f "$l" ] && echo nd-cwebview/lib/.nrelro/${l##*/}; done; fi
+ }
+@@ -1811,6 +2052,7 @@
      preflight
      rm -f $READY
      storage_link
@@ -165,7 +371,42 @@
      ph "arm: stopping the stock core (procs $(cnt))"
      say "stopping the stock Android runtime..."
      core_stop || say "WARNING: the stock core did not fully stop"
-@@ -2006,7 +2086,7 @@
+@@ -1984,18 +2226,22 @@
+ # core runs, or $APD (the same files) while none does.
+ data_prep() {
+     odex_restore   # batch485: before the patched core, see odex_keep
+-    # Heap headroom after a GC: free = live * (1/target - 1), clamped to [MinFree, MaxFree]. 4m/8m/0.75 left
+-    # ~19 MB in a Compose app, which then collected every ~0.6 s while scrolling. MEASURED (Classic,
+-    # 2026-11-18, Aurora Store, fresh boots, ~11 s scroll windows): 16-20 concurrent GCs, 309-527 ms of
+-    # pauses, 5.3-6.3 s of GC-thread CPU -> with 48m/0.4: 7 GCs, 130-154 ms, 2.1-3.3 s; footprint +10 MB.
+-    # MinFree 8m (not 16m) keeps small apps within ~4 MB of before. rootdata/vmopts.local overrides.
+-    # -Xmx384m, not Android's 512m (batch482/484): every app inherits the zygote's heap RESERVATION (-Xmx +
+-    # a mark stack of -Xmx/3 + bitmaps: ~700 MB at 512m) in a QNX address space whose usable part ends at 2 GB.
+-    # MEASURED (Classic, 2026-12-08): at 512m Fennec's 140 MB SpiderMonkey reservation found no hole in about
+-    # 1 start in 4 and Gecko MOZ_CRASHed 3x; at 384m 20/20 clean, largest hole 166-434 MB. Costs largeHeap
+-    # apps 128 MB of ceiling; the 192m growth limit for normal apps is unchanged. Keep build.cfg's
+-    # dalvik.vm.heapsize (prep(), ActivityManager.getLargeMemoryClass) equal to this.
+-    { echo -Xmx384m; echo -XX:HeapGrowthLimit=192m; echo -XX:HeapMinFree=8m; echo -XX:HeapMaxFree=48m; echo -XX:HeapTargetUtilization=0.4; echo -Xss256k; echo -Xstacktracefile:/data/anr/traces.txt; } > $RD/vmopts
++    # Heap headroom after a GC: free = live * (1/target - 1), clamped to [MinFree, MaxFree].
++    # At -Xmx320m with 48m/0.4, heavy largeHeap video-feed apps reached 258-273 MB live heap (~319 MB footprint),
++    # leaving 0 room for GC_CONCURRENT and triggering 1.2-2.45 s STW GC_FOR_ALLOC storms while push/helper
++    # processes ballooned to 113 MB+ and drove FreeMem down to 256 MB (causing eMMC thrashing).
++    # Restoring -Xmx384m with 0.70 / 12m / 96m keeps small/helper processes compact while giving
++    # 200-230 MB largeHeap video apps a full 96 MB headroom (48 MB inter-GC budget and 48 MB
++    # concurrent runway with dvm-concstart 50%), cutting GC_CONCURRENT frequency by ~33-50%
++    # without falling back to STW GC_FOR_ALLOC pauses.
++    # Keep build.cfg's dalvik.vm.heap* (prep(), getLargeMemoryClass) equal; rootdata/vmopts.local overrides.
++    _vm_tot=$(pidin info 2>/dev/null | sed -n 's/.*FreeMem:[0-9]*[Mm][Bb]\/\([0-9]*\)[Mm][Bb].*/\1/p' | sed -n '1p')
++    [ -n "$_vm_tot" ] || _vm_tot=2048
++    if [ "$_vm_tot" -ge 2500 ]; then
++        { echo -Xmx448m; echo -XX:HeapGrowthLimit=192m; echo -XX:HeapMinFree=16m; echo -XX:HeapMaxFree=160m; echo -XX:HeapTargetUtilization=0.60; echo -Xss256k; echo -Xstacktracefile:/data/anr/traces.txt; } > $RD/vmopts
++    else
++        { echo -Xmx384m; echo -XX:HeapGrowthLimit=192m; echo -XX:HeapMinFree=12m; echo -XX:HeapMaxFree=64m; echo -XX:HeapTargetUtilization=0.70; echo -Xss256k; echo -Xstacktracefile:/data/anr/traces.txt; } > $RD/vmopts
++    fi
+     # QUICKEN EVERY CLASS, not only verified ones. The injector runs every app VM with -Xverify:none
+     # (Dalvik's verifier rejects ART-era bytecode, see inject.c), and Dalvik's default -Xdexopt:verified
+     # then quickens NOTHING that is optimised inside an app process: secondary dexes, plugin loaders.
+@@ -2006,7 +2252,7 @@
      # Local tuning: lines in $RD/vmopts.local are appended LAST (Dalvik takes the last value of an option),
      # e.g. heap headroom experiments. Only lines that look like VM options: a malformed one stops
      # CreateJavaVM and the whole runtime with it.
@@ -174,7 +415,7 @@
      # ...and once, drop the secondary-dex odexes our multidex loader built before this (0% quickened):
      # each app rebuilds its own on its next start. Classic, Aurora Store: scroll 26-28 -> 40-44 fps.
      if [ ! -f $RD/nd-nodexoptall ] && [ ! -f $RD/nd-dexoptall.done ] && [ -d $DD/data ]; then
-@@ -2560,7 +2640,279 @@
+@@ -2560,7 +2806,279 @@
  }
  
  # Mark this boot's runtime ready and install what Android app packages queued while it was not.

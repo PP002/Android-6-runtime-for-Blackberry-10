@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Build patched libdexinj.so (v4.2) on top of libdexinj.so (after _fork deadlock fix).
+"""Build patched libdexinj.so (v4.5) on top of libdexinj.so (after _fork deadlock fix).
 
 Usage:
-  python3 patch_libdexinj_v42.py <input_libdexinj_so> <output_libdexinj_so>
+  python3 patch_libdexinj_v45.py <input_libdexinj_so> <output_libdexinj_so>
 
 Patches applied:
 1. DT_NEEDED BFS fallback in libandroidloader.so linker_dlsym:
    - Hooks hook_obj_rel (0xf438) to patch libandroidloader.so RW libdl_symtab[3]
      (al_base + 0xa2ac) to nd_android_dlsym_tramp (tail-call for special handles
      -3..0; guarded DT_NEEDED BFS over si->dynamic for real soinfo*).
+   - Uses AL_RW_END_OFF = 0x2B000u to cover the relocated sopool[256] (0x17048..0x2a848).
 2. _msize -> QNX libc.so.3 _msize bridge:
    - Intercepts "_msize" inside nd_android_dlsym_v2 and returns nd_malloc_usable_size,
      lazily resolved via ext_dlopen("libc.so.3", 2) + ext_dlsym.
@@ -22,9 +23,26 @@ Patches applied:
      libchost.so translate_open_flags while preserving O_DSYNC (0x00001000).
    - Hooks __openat wrapper entry (0x15a40) via nd_openat_sanitize_tramp to map
      __O_SYNC (0x00100000) -> O_DSYNC (0x00001000) and mask flags with 0x000fffc3.
+5. Relocated libandroidloader.so sopool[256] (SO_MAX=255) sync (v4.3):
+   - nd_iterate_phdr (0xe234, 0xe23c, 0xe2c8): base 0xaa58 -> 0x17048, bound 0x7f -> 0xfe.
+   - relro_dvm_smart_dlopen (0x1d6e0): socount sanity bound 0x7f -> 0xfe.
+   - JNI_CreateJavaVM diagnostic (0x26b8a, 0x26b96): base 0xaa58 -> 0x17048.
+   - log_soinfo_count format string (0x4853f): "/128" -> "/255".
+6. .nrelro PF_X binary compatibility rewrites (v4.4 / v4.5):
+   - Hooks relro_strip_copy pre-open site (0x175a8: movw r2, #0x1ed) to scan PF_X
+     PT_LOAD segments of ELF32 LE binaries (2-byte aligned) for:
+     (A) Statically-linked Android Bionic vfork.S reading QNX-null TPIDRURO followed
+         by raw Linux svc #0 (__NR_vfork = 190); rewrites hybrid Thumb stubs to
+         `movs r0, #0; mvns r0, r0; bx lr` and pure ARM stubs to `mvn r0, #0; bx lr`
+         so callers receive -1 cleanly instead of faulting at 0x4.
+     (B) bstrlib bfindreplace(this+4) missing null-object guard (20-byte Thumb-2
+         sequence checking only `cbz r6`); widens the guard to `cmp r6, #4; bls`
+         so `CBString*(NULL) + 4` returns -1 instead of faulting at 0xc.
+     (C) popen() -> shared_ptr<CBString> helper returning NULL when popen() fails
+         or yields 0 bytes; redirects the failure branches to construct a valid empty
+         CBString("") via CBString(NULL) so callers do not dereference NULL.
 """
 import os
-import re
 import shutil
 import struct
 import subprocess
@@ -52,6 +70,20 @@ SITE_OPENAT_ENTRY = 0x15A40      # 4 bytes: push {r4, r5, r6, r7, lr}; sub sp, #
 SITE_OPENAT_BODY = 0x15A44
 EXPECTED_OPENAT_PROLOGUE = bytes.fromhex("f0b585b0")
 
+SITE_RELRO_PRE_OPEN = 0x175A8    # 4 bytes: movw r2, #0x1ed
+EXPECTED_RELRO_PRE_OPEN = bytes.fromhex("40f2ed12")
+
+# In-place patches matching relocated libandroidloader.so sopool[256] @ 0x17048 (SO_MAX=255)
+SOPOOL_PATCHES = [
+    (0x0E234, bytes.fromhex("00f52a44"), bytes.fromhex("00f5b834"), "nd_iterate_phdr: add.w r4, r0, #0xaa00 -> #0x17000"),
+    (0x0E23C, bytes.fromhex("5834"),     bytes.fromhex("4834"),     "nd_iterate_phdr: adds r4, #0x58 -> #0x48"),
+    (0x0E2C8, bytes.fromhex("7f2d"),     bytes.fromhex("fe2d"),     "nd_iterate_phdr: cmp r5, #0x7f -> #0xfe"),
+    (0x1D6E0, bytes.fromhex("7f2b"),     bytes.fromhex("fe2b"),     "relro_dvm_smart_dlopen: cmp r3, #0x7f -> #0xfe"),
+    (0x26B8A, bytes.fromhex("03f52a46"), bytes.fromhex("03f5b836"), "JNI_CreateJavaVM: add.w r6, r3, #0xaa00 -> #0x17000"),
+    (0x26B96, bytes.fromhex("5836"),     bytes.fromhex("4836"),     "JNI_CreateJavaVM: adds r6, #0x58 -> #0x48"),
+    (0x4853F, b"/128",                   b"/255",                   "log_soinfo_count: used=%u/128 -> /255"),
+]
+
 # Existing PLT stubs in libdexinj.so (all ARM mode)
 EXT_SYMS = {
     "ext_strstr":  (0x6770, True),
@@ -62,6 +94,7 @@ EXT_SYMS = {
 
 C_SOURCE = r'''
 typedef unsigned char uint8_t;
+typedef unsigned short uint16_t;
 typedef unsigned int uint32_t;
 typedef unsigned long long uint64_t;
 typedef unsigned int size_t;
@@ -87,11 +120,11 @@ extern int ext_strcmp(const char *a, const char *b);
 #define OFF_CNT_GETRLIMIT_HOOKED 0x7695Cu
 #define OFF_CNT_RLIM_FIXED       0x76960u
 
-/* libandroidloader.so constants */
+/* libandroidloader.so constants (extended .bss for sopool[256]) */
 #define AL_SYMTAB3_OFF        0xA2ACu
 #define AL_LINKER_DLSYM_OFF   0x1585u
 #define AL_RW_START_OFF       0x9ED4u
-#define AL_RW_END_OFF         0x16E40u
+#define AL_RW_END_OFF         0x2B000u
 
 /* String IDs in tramps.s */
 #define STR_MMAP64        0
@@ -227,6 +260,128 @@ uint32_t nd_hook_dispatch(const char *sym, const char *obj, uint32_t base) {
         return nd_fn_addr(FN_GETRLIMIT64);
     }
     return 0; /* let hook_obj_rel handle mmap64 normally */
+}
+
+static uint16_t nd_rd16(const uint8_t *p) {
+    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+}
+
+static uint32_t nd_rd32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static void nd_wr16(uint8_t *p, uint16_t v) {
+    p[0] = (uint8_t)(v & 0xFFu);
+    p[1] = (uint8_t)((v >> 8) & 0xFFu);
+}
+
+static void nd_wr32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)(v & 0xFFu);
+    p[1] = (uint8_t)((v >> 8) & 0xFFu);
+    p[2] = (uint8_t)((v >> 16) & 0xFFu);
+    p[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static int nd_is_thumb_bl(const uint8_t *p) {
+    uint16_t hw1 = nd_rd16(p);
+    uint16_t hw2 = nd_rd16(p + 2u);
+    return (hw1 & 0xF800u) == 0xF000u && (hw2 & 0xD000u) == 0xD000u;
+}
+
+/* Apply QNX compatibility rewrites inside PF_X PT_LOAD segments before writing .nrelro twins. */
+__attribute__((visibility("hidden")))
+void nd_relro_patch_elf(uint8_t *buf, uint32_t len) {
+    if (!buf || len < 52u) return;
+    if (buf[0] != 0x7Fu || buf[1] != 'E' || buf[2] != 'L' || buf[3] != 'F') return;
+    if (buf[4] != 1u || buf[5] != 1u) return; /* ELF32 little-endian only */
+
+    uint32_t e_phoff = nd_rd32(buf + 28u);
+    uint16_t e_phentsize = nd_rd16(buf + 42u);
+    uint16_t e_phnum = nd_rd16(buf + 44u);
+    if (e_phentsize < 32u || e_phoff > len) return;
+    if ((uint32_t)e_phnum * (uint32_t)e_phentsize > len - e_phoff) return;
+
+    for (uint32_t i = 0; i < (uint32_t)e_phnum; i++) {
+        const uint8_t *ph = buf + e_phoff + i * (uint32_t)e_phentsize;
+        uint32_t p_type = nd_rd32(ph);
+        uint32_t p_offset = nd_rd32(ph + 4u);
+        uint32_t p_filesz = nd_rd32(ph + 16u);
+        uint32_t p_flags = nd_rd32(ph + 24u);
+        if (p_type != 1u || !(p_flags & 1u)) continue; /* PT_LOAD + PF_X */
+        if (p_filesz < 36u || p_offset > len || p_filesz > len - p_offset) continue;
+
+        uint32_t seg_end = p_offset + p_filesz;
+        for (uint32_t off = (p_offset + 1u) & ~1u; off + 16u <= seg_end; off += 2u) {
+            uint32_t w0 = nd_rd32(buf + off);
+
+            /* (A) Statically-linked Android Bionic vfork.S (ARM 4-byte aligned) */
+            if ((off & 3u) == 0u && w0 == 0xEE1D3F70u &&
+                nd_rd32(buf + off + 4u) == 0xE5933004u &&
+                nd_rd32(buf + off + 8u) == 0xE3A00000u &&
+                nd_rd32(buf + off + 12u) == 0xE583000Cu) {
+                if (off >= p_offset + 4u && off + 0x22u <= seg_end &&
+                    nd_rd16(buf + off - 4u) == 0x4778u &&               /* bx pc */
+                    nd_rd16(buf + off + 0x1Eu) == 0x27BEu &&            /* movs r7, #0xbe (__NR_vfork) */
+                    nd_rd16(buf + off + 0x20u) == 0xDF00u) {            /* svc #0 */
+                    /* Thumb-16: movs r0, #0; mvns r0, r0; bx lr -> returns -1 */
+                    uint8_t *dst = buf + off - 4u;
+                    dst[0] = 0x00u; dst[1] = 0x20u;
+                    dst[2] = 0xC0u; dst[3] = 0x43u;
+                    dst[4] = 0x70u; dst[5] = 0x47u;
+                    continue;
+                }
+
+                for (uint32_t j = 16u; j <= 40u && off + j + 4u <= seg_end; j += 4u) {
+                    if (nd_rd32(buf + off + j) == 0xEF000000u) {        /* ARM svc #0 */
+                        /* ARM32: mvn r0, #0; bx lr -> returns -1 */
+                        uint8_t *dst = buf + off;
+                        dst[0] = 0x00u; dst[1] = 0x00u; dst[2] = 0xE0u; dst[3] = 0xE3u;
+                        dst[4] = 0x1Eu; dst[5] = 0xFFu; dst[6] = 0x2Fu; dst[7] = 0xE1u;
+                        break;
+                    }
+                }
+                continue;
+            }
+
+            /* (B) bstrlib bfindreplace(this+4) null-object guard (Thumb-2, 20 bytes) */
+            if (w0 == 0x4688B1EEu && off + 20u <= seg_end &&
+                nd_rd32(buf + off + 4u) == 0x3BFFF04Fu &&
+                nd_rd32(buf + off + 8u) == 0x68B0B1D9u &&
+                nd_rd32(buf + off + 12u) == 0x4692B1C8u &&
+                nd_rd32(buf + off + 16u) == 0x3BFFF04Fu) {
+                /* mov.w r11, #-1; cmp r6, #4; bls +0x38; mov r8, r1; cbz r1, +0x34;
+                 * ldr r0, [r6, #8]; cbz r0, +0x30; mov r10, r2; nop */
+                nd_wr32(buf + off,       0x3BFFF04Fu);
+                nd_wr32(buf + off + 4u,  0xD91C2E04u);
+                nd_wr32(buf + off + 8u,  0xB1D14688u);
+                nd_wr32(buf + off + 12u, 0xB1C068B0u);
+                nd_wr32(buf + off + 16u, 0xBF004692u);
+                continue;
+            }
+
+            /* (C) popen() -> shared_ptr<CBString> helper: construct empty CBString("")
+             * instead of NULL when popen() fails or produces 0 bytes. */
+            if (w0 == 0x2D002000u && off + 0x80u <= seg_end &&
+                nd_rd32(buf + off + 4u) == 0x0000E9CDu &&
+                nd_rd32(buf + off + 8u) == 0xD0419002u &&
+                nd_rd32(buf + off + 0x56u) == 0xB1D09800u &&
+                nd_rd32(buf + off + 0x5Au) == 0xB1C19901u &&
+                nd_rd32(buf + off + 0x5Eu) == 0x21004408u &&
+                nd_rd32(buf + off + 0x62u) == 0x1C01F800u &&
+                nd_rd32(buf + off + 0x66u) == 0x21004640u &&
+                nd_rd16(buf + off + 0x6Au) == 0x9C00u &&
+                nd_is_thumb_bl(buf + off + 0x6Cu) &&
+                nd_rd32(buf + off + 0x70u) == 0x2010B194u &&
+                nd_is_thumb_bl(buf + off + 0x74u) &&
+                nd_rd32(buf + off + 0x78u) == 0x46054621u &&
+                nd_is_thumb_bl(buf + off + 0x7Cu)) {
+                nd_wr16(buf + off + 0x0Au, 0xD02Cu); /* beq off+0x66 */
+                nd_wr16(buf + off + 0x58u, 0xB128u); /* cbz r0, off+0x66 */
+                nd_wr16(buf + off + 0x70u, 0xBF00u); /* nop (construct CBString(NULL)="") */
+            }
+        }
+    }
 }
 '''
 
@@ -369,6 +524,21 @@ relro_hook_dispatch_tramp:
     b.w     ret_hook_eq
 .L_disp_ne:
     b.w     ret_hook_ne
+
+/* Hooked at 0x175A8 (relro_strip_copy pre-open: displaced movw r2, #0x1ed).
+ * Scans the copied ELF buffer for QNX compatibility rewrites before writing .nrelro twin. */
+.global nd_relro_patch_elf_tramp
+.thumb_func
+nd_relro_patch_elf_tramp:
+    ldr     r0, [sp, #0x3c]
+    ldr     r1, [sp, #0x34]
+    ldr     r0, [r0]
+    ldr     r1, [r1]
+    push    {r4, lr}
+    bl      nd_relro_patch_elf
+    movw    r2, #0x1ed
+    pop     {r4, pc}
+.balign 4
 '''
 
 
@@ -458,6 +628,14 @@ def main() -> None:
     assert orig[SITE_OPENAT_ENTRY:SITE_OPENAT_ENTRY + 4] == EXPECTED_OPENAT_PROLOGUE, (
         f"Unexpected __openat prologue bytes at {hex(SITE_OPENAT_ENTRY)}"
     )
+    assert orig[SITE_RELRO_PRE_OPEN:SITE_RELRO_PRE_OPEN + 4] == EXPECTED_RELRO_PRE_OPEN, (
+        f"Unexpected relro_strip_copy pre-open bytes at {hex(SITE_RELRO_PRE_OPEN)}"
+    )
+    for off, old_b, new_b, desc in SOPOOL_PATCHES:
+        assert len(old_b) == len(new_b)
+        assert orig[off:off + len(old_b)] == old_b, (
+            f"Unexpected bytes for {desc} at {hex(off)}: {orig[off:off + len(old_b)].hex()} != {old_b.hex()}"
+        )
 
     with tempfile.TemporaryDirectory() as td:
         c_path = os.path.join(td, "nd_fix.c")
@@ -577,6 +755,12 @@ def main() -> None:
     so[SITE_OPENAT_ENTRY:SITE_OPENAT_ENTRY + 4] = encode_thumb_bw(
         SITE_OPENAT_ENTRY, gmap["nd_openat_sanitize_tramp"]
     )
+    so[SITE_RELRO_PRE_OPEN:SITE_RELRO_PRE_OPEN + 4] = encode_thumb_bl_blx(
+        SITE_RELRO_PRE_OPEN, gmap["nd_relro_patch_elf_tramp"], False
+    )
+    for off, old_b, new_b, desc in SOPOOL_PATCHES:
+        so[off:off + len(new_b)] = new_b
+        print(f"patched {desc} @ {hex(off)}")
 
     with open(output_so, "wb") as f:
         f.write(so)

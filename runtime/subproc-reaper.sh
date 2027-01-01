@@ -1,18 +1,120 @@
 #!/bin/sh
-# Idle multi-process Android sub-process reclaimer for BlackBerry 10 newdroid.
-# Event-driven via QNX PPS (/pps/services/android/status?wait,delta): zero wakeups in standby.
-# Optional override: /accounts/devuser/rootdata/nd-reaper.conf (single line suffix pattern, default ':appbrand').
+# Idle multi-process Android sub-process reclaimer + no-background card-close cleaner for BB10 newdroid.
+# Event-driven via QNX PPS (/pps/services/android/status?wait,delta & /pps/system/navigator/proc/.all?wait,delta):
+# zero wakeups in standby.
+# Optional overrides:
+#   /accounts/devuser/rootdata/nd-reaper.conf  (single line suffix pattern, default ':appbrand')
+#   /accounts/devuser/rootdata/nd-nobg.conf    (newline-separated packages cleaned immediately on card close)
+#   /accounts/devuser/rootdata/nd-no-nobg      (opt-out of card-close cleanup)
 
-if [ "$1" != "run" ]; then
+if [ "$1" != "run" ] && [ "$1" != "nobg" ]; then
     exec /bin/on -d /bin/sh /var/addons/nd-subproc-reaper/init/start.sh run </dev/null >/dev/null 2>&1
     exit 0
 fi
 
 PIDFILE=/tmp/nd-subproc-reaper.pid
+NOBG_PIDFILE=/tmp/nd-subproc-nobg.pid
 LOGFILE=/tmp/nd-subproc-reaper.log
 CONF=/accounts/devuser/rootdata/nd-reaper.conf
+NOBG_CONF=/accounts/devuser/rootdata/nd-nobg.conf
+NOBG_OFF=/accounts/devuser/rootdata/nd-no-nobg
 PPS_STATUS=/pps/services/android/status
+PPS_NAV_PROC=/pps/system/navigator/proc
+PCMD=/apps/sys.android.gYABgKAOw1czN6neiAT72SGO.ns/native/scripts/android-player-cmd.sh
 LDLIB=/system/lib:/proc/boot:/lib:/usr/lib:/lib/dll
+
+log() {
+    echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOGFILE"
+    if [ -f "$LOGFILE" ]; then
+        LC=$(wc -l < "$LOGFILE" 2>/dev/null | sed 's/ //g')
+        if [ -n "$LC" ] && [ "$LC" -gt 400 ]; then
+            sed -n "$((LC - 199)),${LC}p" "$LOGFILE" > "$LOGFILE.tmp" && mv -f "$LOGFILE.tmp" "$LOGFILE"
+        fi
+    fi
+}
+
+if [ "$1" = "nobg" ]; then
+    # Single-instance guard for nobg watcher
+    if [ -f "$NOBG_PIDFILE" ]; then
+        IFS= read -r OLD_NP < "$NOBG_PIDFILE" || true
+        if [ -n "$OLD_NP" ] && [ "$OLD_NP" != "$$" ]; then
+            kill -9 "$OLD_NP" 2>/dev/null || true
+        fi
+    fi
+    echo "$$" > "$NOBG_PIDFILE"
+    chmod 644 "$NOBG_PIDFILE"
+
+    get_nobg_pkgs() {
+        if [ -f "$NOBG_CONF" ]; then
+            grep -v '^[ ]*#' "$NOBG_CONF" 2>/dev/null | sed 's/^[ ]*//;s/[ ]*$//' | grep -v '^$'
+        fi
+    }
+
+    has_open_card() {
+        _pkg="$1"
+        for _pf in "$PPS_NAV_PROC"/[0-9]*; do
+            [ -f "$_pf" ] || continue
+            if grep -q "^dname::${_pkg}\." "$_pf" 2>/dev/null; then
+                return 0
+            fi
+        done
+        return 1
+    }
+
+    pkg_has_proc() {
+        _pkg="$1"
+        pidin -F "%a %A" 2>/dev/null | grep -E "[ ]${_pkg}(:| |$)" | grep -v grep >/dev/null 2>&1
+    }
+
+    kill_nobg_pkg() {
+        _pkg="$1"
+        [ -f "$NOBG_OFF" ] && return 0
+        [ -n "$_pkg" ] || return 0
+        pkg_has_proc "$_pkg" || return 0
+        has_open_card "$_pkg" && return 0
+        sleep 2
+        [ -f "$NOBG_OFF" ] && return 0
+        has_open_card "$_pkg" && return 0
+        pkg_has_proc "$_pkg" || return 0
+        if [ -x "$PCMD" ]; then
+            "$PCMD" am force-stop "$_pkg" </dev/null >/dev/null 2>&1 || true
+        fi
+        pidin -F "%a %A" 2>/dev/null | grep -E "[ ]${_pkg}(:| |$)" | grep -v grep | while read -r _p _rest; do
+            [ -n "$_p" ] && kill -9 "$_p" 2>/dev/null || true
+        done
+        if ! pkg_has_proc "$_pkg"; then
+            _lk="/data/data/${_pkg}/app_webview/webview_data.lock"
+            [ -f "$_lk" ] && rm -f "$_lk" 2>/dev/null || true
+        fi
+        log "nobg-cleaned $_pkg (card closed)"
+    }
+
+    sweep_nobg() {
+        [ -f "$NOBG_OFF" ] && return 0
+        for _np in $(get_nobg_pkgs); do
+            kill_nobg_pkg "$_np"
+        done
+    }
+
+    log "nobg_watch started pid=$$"
+    while [ ! -e "$PPS_NAV_PROC/.all" ]; do
+        sleep 5
+    done
+    sweep_nobg
+    exec 4< "${PPS_NAV_PROC}/.all?wait,delta"
+    while :; do
+        if ! IFS= read -r _nline <&4; then
+            exec 4<&-
+            sleep 5
+            exec 4< "${PPS_NAV_PROC}/.all?wait,delta"
+            continue
+        fi
+        case "$_nline" in
+            -@*) sweep_nobg ;;
+        esac
+    done
+    exit 0
+fi
 
 TARGET_SUFFIX=":appbrand"
 if [ -f "$CONF" ]; then
@@ -27,18 +129,18 @@ if [ -f "$PIDFILE" ]; then
         kill "$OLD_PID" 2>/dev/null || true
     fi
 fi
+if [ -f "$NOBG_PIDFILE" ]; then
+    IFS= read -r OLD_NP < "$NOBG_PIDFILE" || true
+    if [ -n "$OLD_NP" ]; then
+        kill -9 "$OLD_NP" 2>/dev/null || true
+    fi
+    rm -f "$NOBG_PIDFILE"
+fi
 echo "$$" > "$PIDFILE"
 chmod 644 "$PIDFILE"
 
-log() {
-    echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOGFILE"
-    if [ -f "$LOGFILE" ]; then
-        LC=$(wc -l < "$LOGFILE" 2>/dev/null | sed 's/ //g')
-        if [ -n "$LC" ] && [ "$LC" -gt 400 ]; then
-            sed -n "$((LC - 199)),${LC}p" "$LOGFILE" > "$LOGFILE.tmp" && mv -f "$LOGFILE.tmp" "$LOGFILE"
-        fi
-    fi
-}
+# Launch event-driven card-close cleaner in its own detached session
+/bin/on -d /bin/sh /var/addons/nd-subproc-reaper/init/start.sh nobg </dev/null >/dev/null 2>&1 || true
 
 REAPED_COUNT=0
 
@@ -59,7 +161,7 @@ reap_idle() {
 
     # Fast path in foreground with plenty of RAM: keep 1 warm preloaded sub-process alive
     # and skip spawning dumpsys every tick to avoid AMS lock contention and respawn storms.
-    if [ "$FORCE_DAEMON" != "1" ] && [ "$MATCH_CNT" -le 1 ] && [ "$FREE_MB" -ge 700 ]; then
+    if [ "$FORCE_DAEMON" != "1" ] && [ "$MATCH_CNT" -le 1 ] && [ "$FREE_MB" -ge 450 ]; then
         ACTIVE_PIDS=" "
         IFS_OLD=$IFS
         IFS='
@@ -82,7 +184,14 @@ reap_idle() {
         return 0
     fi
 
-    ACTS=$(LD_LIBRARY_PATH=$LDLIB /system/bin/dumpsys activity activities 2>/dev/null | grep -E 'mFocusedActivity|mResumedActivity')
+    DUMPSYS_ACT=$(LD_LIBRARY_PATH=$LDLIB /system/bin/dumpsys activity activities 2>/dev/null)
+    ACTS=$(echo "$DUMPSYS_ACT" | awk '
+        /mFocusedActivity|mResumedActivity|mLastPausedActivity/ { print; next }
+        /^[ ]*\* Recent #/ { in_recent = 1; next }
+        in_recent { next }
+        /^[ ]*\* TaskRecord\{/ { task_cnt++; next }
+        task_cnt == 1 && /Hist #/ { print }
+    ')
     if [ "$FORCE_DAEMON" != "1" ]; then
         case "$ACTS" in
             *AppBrandPreLoadingUI*|*AppBrandLaunchProxyUI*)
@@ -118,23 +227,28 @@ reap_idle() {
         [ -n "$PID" ] && [ -n "$SLOT" ] || continue
         ACTIVE_PIDS="${ACTIVE_PIDS}${PID} "
 
-        IS_PROT=0
+        IS_ACT_PROT=0
+        IS_OOM_PROT=0
         if [ "$FORCE_DAEMON" != "1" ]; then
             case "$PROTECTED" in
-                *" $SLOT "*) IS_PROT=1 ;;
+                *" $SLOT "*) IS_ACT_PROT=1 ;;
             esac
-            if [ "$IS_PROT" = "0" ] && echo "$OOM" | grep "${PID}:" | grep -qE 'adj=fore|cur=0([^0-9]|$)'; then
-                IS_PROT=1
+            if [ "$IS_ACT_PROT" = "0" ] && echo "$OOM" | grep "${PID}:" | grep -qE 'adj=fore|adj=vis |adj=prcp|adj=prev|\(top-activity\)|\(visible\)|\(perceptible\)|\(previous\)|\(fg-service\)|\(bound-fg\)|cur=0([^0-9]|$)'; then
+                IS_OOM_PROT=1
             fi
         fi
 
-        if [ "$IS_PROT" = "1" ]; then
+        if [ "$IS_ACT_PROT" = "1" ]; then
             rm -f "/dev/shmem/ndsr_idle.$PID" "/dev/shmem/ndsr_kills.$SLOT"
+            continue
+        fi
+        if [ "$IS_OOM_PROT" = "1" ]; then
+            rm -f "/dev/shmem/ndsr_idle.$PID"
             continue
         fi
 
         # In foreground with ample free RAM, keep 1 idle sub-process warm to prevent respawn churn.
-        if [ "$FORCE_DAEMON" != "1" ] && [ "$FREE_MB" -ge 700 ] && [ "$WARM_KEPT" = "0" ]; then
+        if [ "$FORCE_DAEMON" != "1" ] && [ "$FREE_MB" -ge 450 ] && [ "$WARM_KEPT" = "0" ]; then
             WARM_KEPT=1
             rm -f "/dev/shmem/ndsr_idle.$PID"
             continue
@@ -148,7 +262,7 @@ reap_idle() {
         echo "$TICKS" > "/dev/shmem/ndsr_idle.$PID"
 
         REQ=2
-        if [ "$FORCE_DAEMON" = "1" ] || [ "$FREE_MB" -lt 700 ]; then
+        if [ "$FORCE_DAEMON" = "1" ] || [ "$FREE_MB" -lt 450 ]; then
             REQ=1
         fi
         if [ "$TICKS" -lt "$REQ" ]; then
@@ -211,7 +325,7 @@ while :; do
     if grep -q 'mode::normal' "$PPS_STATUS" 2>/dev/null; then
         while grep -q 'mode::normal' "$PPS_STATUS" 2>/dev/null; do
             reap_idle 0
-            sleep 8
+            sleep 12
         done
         # Android left foreground / screen locked: wait briefly then sweep and suppress service respawn
         sleep 8

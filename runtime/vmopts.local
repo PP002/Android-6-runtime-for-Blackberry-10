@@ -1,5 +1,3 @@
--Xms12m
--XX:HeapMinFree=4m
--XX:HeapMaxFree=16m
--XX:HeapTargetUtilization=0.65
--Xjitthreshold:1000
+-Xms16m
+-XX:+DisableExplicitGC
+-Xjitthreshold:200

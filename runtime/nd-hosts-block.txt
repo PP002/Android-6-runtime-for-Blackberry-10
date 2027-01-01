@@ -1,0 +1,8 @@
+# Default runtime DNS blocklist for BB10 Android 6 (nd_getaddrinfo in libdexinj v4.7+).
+# Installed to /accounts/devuser/rootdata/nd-hosts-block.txt (opt-out: touch nd-no-adblock).
+# Add one hostname pattern per line; matched hosts return EAI_NONAME (8).
+#
+# Supported syntax:
+#   .ads.example.com       (suffix match: matches ads.example.com and *.ads.example.com)
+#   telemetry*.example.net (case-insensitive wildcard match using '*')
+#   # comment              (lines starting with '#' are ignored)
